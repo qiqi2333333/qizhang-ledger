@@ -357,4 +357,49 @@ class LocalOcrBillParserTest {
             assertEquals(now,result.occurredAt)
         }
     }
+
+    @Test fun wechatReceivedRedPacketUsesSenderAsMerchantAndBlessingAsNote() {
+        val lines = listOf(
+            line("封面由个人制作", 460, 1160, 280, 40),
+            line("叶锦桥的红包", 480, 1280, 320, 56),
+            line("恭喜发财，大吉大利", 430, 1360, 340, 40),
+            line("30.00 元", 380, 1500, 440, 140),
+            line("已存入零钱，可直接转账 >", 370, 1660, 460, 44),
+            line("回复表情到聊天", 420, 1850, 360, 56),
+        )
+        val bill = LocalOcrBillParser.parse(lines, 1200, 2608, now, origin = PaymentApps.WECHAT)!!
+        assertEquals("叶锦桥", bill.merchant)
+        assertEquals(3000L, bill.amountCents)
+        assertEquals(Direction.INCOME, bill.direction)
+        assertEquals("红包", bill.category)
+        assertTrue(bill.reason, bill.reliable)
+        assertTrue(bill.reason, bill.reason.contains("恭喜发财") && bill.reason.contains("大吉大利"))
+        assertFalse(bill.timeExplicit)
+    }
+
+    @Test fun wechatSentRedPacketWaitingForClaimIsRecognizedAsExpense() {
+        val lines = listOf(
+            line("封面由个人制作", 460, 1160, 280, 40),
+            line("柒七.的红包", 510, 1280, 280, 56),
+            line("朝鲜族欧巴室友の帅颜", 400, 1360, 400, 40),
+            line("红包金额0.91元，等待对方领取", 40, 1660, 520, 44),
+        )
+        val bill = LocalOcrBillParser.parse(lines, 1200, 2608, now, origin = PaymentApps.WECHAT)!!
+        assertEquals("发出红包", bill.merchant)
+        assertEquals(91L, bill.amountCents)
+        assertEquals(Direction.EXPENSE, bill.direction)
+        assertEquals("红包礼金", bill.category)
+        assertTrue(bill.reason, bill.reliable)
+        assertTrue(bill.reason, bill.reason.contains("朝鲜族欧巴室友の帅颜"))
+        assertFalse(bill.timeExplicit)
+    }
+
+    @Test fun redPacketPasswordPageIsStillRejected() {
+        val lines = listOf(
+            line("叶锦桥的红包", 480, 1280, 320, 56),
+            line("30.00 元", 380, 1500, 440, 140),
+            line("请输入支付密码", 300, 1900, 600, 50),
+        )
+        assertNull(LocalOcrBillParser.parse(lines, 1200, 2608, now, origin = PaymentApps.WECHAT))
+    }
 }

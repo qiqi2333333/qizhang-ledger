@@ -25,6 +25,7 @@
   <link href="record-experience.css" rel="stylesheet"/>
   <link href="theme-klein.css" rel="stylesheet"/>
   <link href="reward.css" rel="stylesheet"/>
+  <link href="update.css" rel="stylesheet"/>
  </head>
  <body class="native-app">
   <main class="workspace">
@@ -234,7 +235,6 @@
        <i class="fa-solid fa-store">
        </i>
        <input aria-label="商户" id="merchant" maxlength="120" placeholder="商户名称"/>
-       <button type="button" class="rename-action" id="rename-record" onclick="showRenameSheet(draft?.id||0)" aria-label="重命名账单"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
       </div>
       </div>
       <input data-value="EXPENSE" id="direction" type="hidden"/>
@@ -404,7 +404,7 @@
        </button>
        <button class="settings-item privacy-banner" type="button" onclick="privacy()">
         <span class="settings-item-icon tone-green"><i aria-hidden="true" class="fa-solid fa-shield-halved"></i></span>
-        <span class="settings-item-text"><b>隐私与许可</b><small>数据仅存本机 · 不联网 · 免责声明</small></span>
+        <span class="settings-item-text"><b>隐私与许可</b><small>数据仅存本机 · 离线记账 · 仅更新检查按需联网</small></span>
         <span class="chevron" aria-hidden="true">›</span>
        </button>
        <button class="settings-item danger" id="clear-bills-entry" type="button" onclick="confirmClearBills()">
@@ -420,6 +420,16 @@
        <button class="settings-item" id="reward-entry" type="button" onclick="RewardUI.open()">
         <span class="settings-item-icon tone-rose"><i aria-hidden="true" class="fa-solid fa-heart"></i></span>
         <span class="settings-item-text"><b>赞赏与名单</b><small>赞赏码与感谢名单 · 完全自愿，不解锁功能</small></span>
+        <span class="chevron" aria-hidden="true">›</span>
+       </button>
+      </div>
+     </div>
+     <div class="settings-group">
+      <h2 class="settings-group-title">更新</h2>
+      <div class="card settings-list">
+       <button class="settings-item" id="update-entry" type="button" onclick="UpdateUI.open()">
+        <span class="settings-item-icon tone-cyan"><i aria-hidden="true" class="fa-solid fa-arrows-rotate"></i></span>
+        <span class="settings-item-text"><b>检查更新</b><small>核对 GitHub 发布版本 · 仅此功能按需联网</small></span>
         <span class="chevron" aria-hidden="true">›</span>
        </button>
       </div>
@@ -848,7 +858,7 @@
      <span>保存赞赏码到相册</span>
     </button>
    </section>
-   <p class="reward-note">柒账免费开源、无广告、不联网。如果它帮到了你，欢迎随意赞赏支持作者，金额不限、完全自愿；赞赏不解锁任何功能，也不影响后续使用与更新。</p>
+   <p class="reward-note">柒账免费开源、无广告、记账离线。如果它帮到了你，欢迎随意赞赏支持作者，金额不限、完全自愿；赞赏不解锁任何功能，也不影响后续使用与更新。</p>
    <section aria-label="赞赏名单" class="reward-supporters">
     <div class="reward-supporters-head">
      <div><h2>赞赏名单</h2><p>每一份支持都记在心里</p></div>
@@ -857,6 +867,44 @@
     <div class="reward-list" id="reward-list"></div>
     <p class="reward-privacy">名单仅展示已同意公开的昵称，如需匿名或不上榜可联系作者。</p>
    </section>
+  </div>
+ </section>
+ <section aria-label="检查更新" class="update-page" hidden id="update-page">
+  <header class="update-header">
+   <button aria-label="返回我的" class="update-back" id="update-back" type="button">
+    <i aria-hidden="true" class="fa-solid fa-arrow-left"></i>
+   </button>
+   <b>检查更新</b>
+   <span aria-hidden="true" class="update-header-space"></span>
+  </header>
+  <div class="update-scroll" id="update-scroll">
+   <section class="update-card">
+    <span class="update-badge"><i aria-hidden="true" class="fa-solid fa-tag"></i><span>当前版本</span></span>
+    <p class="update-version" id="update-current">v—</p>
+    <p class="update-sub" id="update-current-sub">本地离线记账 · 仅点击「检查更新」时联网</p>
+    <button class="update-check" id="update-check" type="button">
+     <i aria-hidden="true" class="fa-solid fa-arrows-rotate"></i>
+     <span id="update-check-label">检查更新</span>
+    </button>
+    <p class="update-status" id="update-status" role="status" aria-live="polite"></p>
+   </section>
+   <section class="update-result" hidden id="update-result"></section>
+   <section class="update-links" aria-label="获取方式">
+    <h2>其他获取方式</h2>
+    <div class="update-link-list">
+     <button class="update-link" id="update-qq" type="button">
+      <span class="update-link-icon qq" aria-hidden="true"><i class="fa-solid fa-mobile-screen-button"></i></span>
+      <span class="update-link-text"><b>QQ 群文件</b><small>柒账qizhang-交流群 · 群号 1036082014</small></span>
+      <i class="fa-solid fa-arrow-right update-link-go" aria-hidden="true"></i>
+     </button>
+     <button class="update-link" id="update-github" type="button">
+      <span class="update-link-icon" aria-hidden="true"><i class="fa-solid fa-earth-asia"></i></span>
+      <span class="update-link-text"><b>GitHub 仓库</b><small>qiqi2333333/qizhang-ledger · 源码与 Release</small></span>
+      <i class="fa-solid fa-arrow-right update-link-go" aria-hidden="true"></i>
+     </button>
+    </div>
+   </section>
+   <p class="update-privacy">记账、识别、统计与备份始终离线运行。只有你主动点击「检查更新」时，本页才会向 GitHub 公共接口查询最新正式版本与更新说明；不会上传账本、截图或任何个人信息，不点击则不产生网络请求。</p>
   </div>
  </section>
   <div class="toast" role="status">
@@ -874,6 +922,7 @@
    <script src="category-tree.js"></script>
   <script src="reward-supporters.js"></script>
   <script src="reward.js"></script>
+  <script src="update.js"></script>
   <script src="app.js">
   </script>
   <script src="permission.js"></script>

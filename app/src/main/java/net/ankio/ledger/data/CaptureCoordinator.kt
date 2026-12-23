@@ -12,9 +12,12 @@ class CaptureCoordinator(context: Context) {
 
     suspend fun acceptRecognition(capture: Capture, bill: ParsedBill?, screenshot: ByteArray? = null, merchantIcon: ByteArray? = null, eventKey:String?=null, allowed: () -> Boolean): IngestResult = mutex.withLock {
         if (!allowed() || bill == null) return@withLock IngestResult.Ignored
+        val direction = bill.direction?.name ?: net.ankio.ledger.core.Direction.EXPENSE.name
+        val acceptedBill = if (net.ankio.ledger.capture.ResultCategoryCatalog.isValid(app, direction, bill.category)) bill
+            else bill.copy(category = net.ankio.ledger.capture.ResultCategoryCatalog.fallback(app, direction))
         synchronized(app.channels) {
             if (!allowed()) IngestResult.Ignored
-            else app.store.ingest(capture.copy(text = capture.text.take(32_768)), bill, eventKey=eventKey, screenshot = screenshot, merchantIcon = merchantIcon).also {
+            else app.store.ingest(capture.copy(text = capture.text.take(32_768)), acceptedBill, eventKey=eventKey, screenshot = screenshot, merchantIcon = merchantIcon).also {
                 if (it is IngestResult.Saved || it == IngestResult.DuplicateSkipped && merchantIcon!=null) app.changed()
             }
         }

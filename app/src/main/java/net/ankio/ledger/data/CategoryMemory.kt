@@ -78,16 +78,19 @@ object CategoryMemory {
     @Synchronized fun recall(context:Context,store:LedgerStore,direction:Direction,merchant:String,amountCents:Long):String? {
         val query=normalize(merchant);if(query.isEmpty())return null
         if(isTransferMerchant(query))return null
+        // Only categories still present in the user's current editable tree may be preselected;
+        // deleted or legacy categories must never resurface from memory or old bills.
+        val available=net.ankio.ledger.capture.ResultCategoryCatalog.choices(context,direction.name)
         var bestScore=0;var bestAt=Long.MIN_VALUE;var bestCategory:String?=null
         for(e in load(context)) {
-            if(e.direction!=direction.name)continue
+            if(e.direction!=direction.name || e.category.trim() !in available)continue
             val sc=score(query,amountCents,e.merchantKey,e.amountCents)
             if(sc>bestScore || (sc==bestScore && sc>0 && e.at>bestAt)) { bestScore=sc;bestAt=e.at;bestCategory=e.category }
         }
         if(bestCategory!=null)return bestCategory
         for(record in store.all()) {
             if(record.bill.direction!=direction)continue
-            val category=record.bill.category.trim().takeIf { it.isNotEmpty() && it!="其他" && it!="其他收入" } ?: continue
+            val category=record.bill.category.trim().takeIf { it.isNotEmpty() && it in available } ?: continue
             val sc=score(query,amountCents,normalize(record.bill.merchant),record.bill.amountCents?:0L)
             if(sc>bestScore || (sc==bestScore && sc>0 && record.bill.occurredAt>bestAt)) { bestScore=sc;bestAt=record.bill.occurredAt;bestCategory=category }
         }

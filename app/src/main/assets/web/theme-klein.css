@@ -258,6 +258,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline-color:var(
   background:#fff;color:var(--muted);font-size:12px;font-weight:600;
   transition:background calc(.15s * var(--motion-scale, 1)) ease,color calc(.15s * var(--motion-scale, 1)) ease,box-shadow calc(.15s * var(--motion-scale, 1)) ease;
 }
+#manual-panel #manual .subcategory-choice .sub-disc>i{font-size:14px;line-height:1}
 #manual-panel #manual .subcategory-choice .sub-name{
   display:block;width:auto;height:auto;min-height:0;margin:0;padding:0;
   border-radius:0;background:none;box-shadow:none;
@@ -406,6 +407,29 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline-color:var(
   background:var(--accent);color:#fff;font-size:13px;font-weight:600;
 }
 .cm-addsub button:active{background:var(--accent-strong)}
+.cm-grip{
+  width:16px;flex:none;display:flex;align-items:center;justify-content:center;
+  color:#C2C5CC;font-size:13px;cursor:grab;touch-action:none;user-select:none;
+}
+.cm-row:active .cm-grip{color:var(--accent)}
+.cm-chip{cursor:pointer}
+.cm-chip>i{font-size:12px;color:var(--accent);line-height:1;flex:none}
+.cm-addsub button.cm-sub-icon-btn{
+  width:38px;padding:0;background:var(--surface);color:var(--accent);font-size:15px;
+  box-shadow:inset 0 0 0 1px var(--line);
+}
+.cm-addsub button.cm-sub-icon-btn:active{background:var(--well)}
+.cm-field-value{
+  margin-top:6px;padding:9px 12px;border-radius:10px;
+  background:var(--well);color:var(--ink);font-size:13.5px;
+}
+.sort-active{touch-action:none;user-select:none;-webkit-user-select:none}
+.sort-active .cm-row,.sort-active .category-choice{transition:box-shadow .12s ease,background .12s ease}
+.sort-dragging{
+  position:relative;z-index:5;background:var(--well)!important;
+  box-shadow:0 8px 24px rgba(0,47,167,.22);
+  outline:2px solid var(--accent);outline-offset:-2px;
+}
 
 /* 3.1 更多操作菜单 / 删除确认（居中，遮罩） */
 .cm-modal{
@@ -1373,6 +1397,9 @@ button{-webkit-tap-highlight-color:transparent}
 :root[data-theme="dark"] .cm-icon-opt.on{background:var(--accent);color:#fff}
 :root[data-theme="dark"] .cm-icon-opt.on>span{color:#fff}
 :root[data-theme="dark"] .cm-chip button{color:var(--hint)}
+:root[data-theme="dark"] .cm-grip{color:#5A6480}
+:root[data-theme="dark"] .cm-chip>i{color:#9CC0FF}
+:root[data-theme="dark"] .cm-addsub button.cm-sub-icon-btn{background:#1E2430;color:#9CC0FF;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
 
 /* 12.8 账单编辑面板与标签/报销 */
 :root[data-theme="dark"] .compact-record .confirm-card{background:var(--surface);border:1px solid var(--line)}
@@ -1490,10 +1517,6 @@ button{-webkit-tap-highlight-color:transparent}
 .refund-modes{margin-top:10px}
 .refund-mode{display:flex;flex-direction:column;gap:2px;min-height:52px}
 .refund-mode b{font-size:12px}
-.rename-action{display:inline-flex;align-items:center;justify-content:center;flex:none;width:30px;min-width:30px;height:30px;min-height:30px;padding:0;border:0;border-radius:9px;background:var(--accent-soft);color:var(--accent);font-size:12px;line-height:1}
-.form-row>button.rename-action{flex:none;width:30px;min-width:30px;height:30px;min-height:30px;padding:0;border:0;border-radius:9px;background:var(--accent-soft);color:var(--accent);font-size:12px;line-height:1}
-.rename-action i{display:block;font-size:12px;line-height:1}
-.reference-record .rename-action{margin-left:2px}
 .io-group-label{margin:12px 2px 4px;font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.02em}
 .io-group-label:first-of-type{margin-top:2px}
 .manual-transfer-form{display:flex;flex-direction:column;gap:8px;padding:4px 2px}
@@ -1625,6 +1648,12 @@ button{-webkit-tap-highlight-color:transparent}
 /* --------------------------------------------------------------------------
    16. 商家图标：明暗主题下均保持独立圆形底板，避免白底方块突兀
    -------------------------------------------------------------------------- */
+#merchant.editable-title{
+  cursor:pointer;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:4px;
+  text-decoration-color:rgba(0,47,167,.25);text-decoration-skip-ink:none;
+}
+#merchant.editable-title:active{color:var(--accent)}
+:root[data-theme="dark"] #merchant.editable-title{text-decoration-color:rgba(110,147,255,.45)}
 .merchant-icon{
   border-radius:50%;
   background:var(--surface)!important;

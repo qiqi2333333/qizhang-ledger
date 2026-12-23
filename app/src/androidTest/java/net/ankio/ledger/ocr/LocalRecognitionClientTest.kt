@@ -205,7 +205,9 @@ class LocalRecognitionClientTest {
             assertEquals(2850L, saved.bill.amountCents)
             assertEquals("SUCCEEDED", app.tasks.status(taskId))
             assertArrayEquals(submitted, app.store.screenshot(saved.id))
-            assertFalse(app.packageManager.getPackageInfo(app.packageName,android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().contains("android.permission.INTERNET"))
+            // 本地识别链路不需要网络；应用唯一网络权限仅保留给设置页手动「检查更新」。
+            val requested=app.packageManager.getPackageInfo(app.packageName,android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().toSet()
+            assertEquals(setOf("android.permission.INTERNET"),requested.intersect(setOf("android.permission.INTERNET","android.permission.ACCESS_NETWORK_STATE","android.permission.ACCESS_WIFI_STATE")))
         } finally {
             app.tasks.delete(taskId)
             app.store.all().filter { it.id !in before }.forEach { app.store.delete(it.id) }

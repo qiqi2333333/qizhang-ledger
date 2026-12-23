@@ -160,6 +160,7 @@ class RecognitionBanner(private val service:Context) {
     private fun recallCategory(record:LedgerRecord):LedgerRecord {
         val direction=record.bill.direction ?: Direction.EXPENSE
         val remembered=runCatching { CategoryMemory.recall(service,service.ledger.store,direction,record.bill.merchant,record.bill.amountCents ?: 0L) }.getOrNull() ?: return record
+        if(!ResultCategoryCatalog.isValid(service,direction.name,remembered))return record
         if(remembered==record.bill.category)return record
         val updated=runCatching { service.ledger.store.setRecordCategory(record.id,record.uid,remembered,false) }.getOrNull() ?: return record
         service.ledger.changed()

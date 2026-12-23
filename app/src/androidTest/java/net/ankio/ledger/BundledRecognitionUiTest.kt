@@ -26,9 +26,15 @@ class BundledRecognitionUiTest {
             web.run("window.LedgerSetup.close(false)")
         }
     }
-    @Test fun settingsAndHelpHaveNoEngineConfigurationAndAppHasNoNetworkPermission() {
-        assertFalse(app.packageManager.getPackageInfo(app.packageName,PackageManager.GET_PERMISSIONS)
-            .requestedPermissions.orEmpty().contains("android.permission.INTERNET"))
+    @Test fun settingsAndHelpHaveNoEngineConfigurationAndOnlyUpdateCheckUsesNetwork() {
+        // 网络权限仅用于设置页手动「检查更新」访问 GitHub；不得申请其它网络或定位权限。
+        val requested=app.packageManager.getPackageInfo(app.packageName,PackageManager.GET_PERMISSIONS)
+            .requestedPermissions.orEmpty().toSet()
+        assertTrue("检查更新需要 INTERNET 权限",requested.contains("android.permission.INTERNET"))
+        val networkLike=setOf("android.permission.INTERNET","android.permission.ACCESS_NETWORK_STATE",
+            "android.permission.ACCESS_WIFI_STATE","android.permission.CHANGE_NETWORK_STATE",
+            "android.permission.ACCESS_FINE_LOCATION","android.permission.ACCESS_COARSE_LOCATION")
+        assertEquals(setOf("android.permission.INTERNET"),requested.intersect(networkLike))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val web=WebUiProbe(scenario);web.ready();web.run("go('settings')")
             web.await("!document.querySelector('#model-info') && document.querySelectorAll('.account-preferences>button').length===2")

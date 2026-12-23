@@ -378,6 +378,35 @@ const CategoryTree = (() => {
     ]
   };
 
+  // 默认子分类图标：key 为「主分类」，value 为「子分类 -> 图标」。
+  // 独立映射而不改动 subs 字符串数组，保证旧版 category_tree 与原生确认卡完全兼容。
+  const DEFAULT_SUB_ICONS = {
+    expense: {
+      '餐饮': {'三餐':'bowl-food','外卖':'truck-fast','零食':'cookie','饮料':'mug-saucer','夜宵':'moon'},
+      '交通': {'公交地铁':'subway','打车':'taxi','加油':'gas-pump','停车':'square-parking','火车':'train'},
+      '购物': {'百货':'basket-shopping','服饰':'shirt','数码':'laptop','美妆':'hand-sparkles','母婴':'baby-carriage'},
+      '娱乐': {'电影':'film','游戏':'gamepad','聚会':'user-group','会员':'crown','演出':'masks-theater'},
+      '居住': {'房租房贷':'house','水电燃气':'bolt','物业':'building','家居':'couch','维修':'wrench'},
+      '医疗': {'门诊':'user-doctor','药品':'pills','体检':'heart-pulse','牙科':'tooth','保健':'capsules'},
+      '教育': {'书籍':'book-open','课程':'chalkboard-user','培训':'school','考试':'file-signature','文具':'pencil'},
+      '服饰': {'上衣':'shirt','鞋帽':'shoe-prints','配饰':'gem','箱包':'suitcase'},
+      '日用': {'纸品':'toilet-paper','洗护':'soap','清洁':'broom','收纳':'boxes-stacked','厨房':'jar'},
+      '通讯': {'话费':'mobile-screen-button','流量':'tower-broadcast','宽带':'wifi','快递':'truck-fast'},
+      '人情': {'红包礼金':'hand-holding-dollar','礼物':'gift','请客':'utensils','孝敬':'hand-holding-heart'},
+      '其他': {}
+    },
+    income: {
+      '工资': {'月薪':'money-bill-wave','加班费':'clock','补贴':'hand-holding'},
+      '奖金': {'年终奖':'sack-dollar','绩效':'star','提成':'arrow-trend-up'},
+      '礼物': {'红包':'hand-holding-dollar','礼金':'gift'},
+      '退款': {'消费退款':'rotate-left','退货':'box'},
+      '理财收益': {'利息':'coins','基金':'chart-line','股票':'arrow-trend-up','分红':'chart-pie'},
+      '报销入账': {'差旅':'suitcase-rolling','办公':'briefcase','医疗':'kit-medical'},
+      '兼职外快': {'家教':'book-open-reader','实习':'laptop','接单':'comments-dollar'},
+      '其他收入': {}
+    }
+  };
+
   let data = null;
 
   const clone = value => JSON.parse(JSON.stringify(value));
@@ -392,11 +421,18 @@ const CategoryTree = (() => {
         if (!name || out[type].some(c => c.name === name)) continue;
         const icon = ICON_IDS.has(item.icon) ? item.icon : 'tag';
         const subs = [];
+        const fallbackIcons = (DEFAULT_SUB_ICONS[type] && DEFAULT_SUB_ICONS[type][name]) || {};
+        const subIcons = {};
+        const rawIcons = item.subIcons && typeof item.subIcons === 'object' ? item.subIcons : {};
         for (const raw of (Array.isArray(item.subs) ? item.subs : [])) {
-          const sub = String(raw == null ? '' : raw).trim().slice(0, 12);
-          if (sub && !subs.includes(sub) && subs.length < 40) subs.push(sub);
+          const sub = String(raw == null ? '' : raw.name || raw).trim().slice(0, 12);
+          if (!sub || subs.includes(sub) || subs.length >= 40) continue;
+          subs.push(sub);
+          const chosen = ICON_IDS.has(rawIcons[sub]) ? rawIcons[sub]
+            : ICON_IDS.has(raw.icon) ? raw.icon : fallbackIcons[sub];
+          if (chosen) subIcons[sub] = chosen;
         }
-        out[type].push({ name, icon, subs });
+        out[type].push({ name, icon, subs, subIcons });
       }
       if (!out[type].length) out[type] = clone(DEFAULTS[type]);
     }
@@ -442,7 +478,7 @@ const CategoryTree = (() => {
       for (const raw of (custom[type] || [])) {
         const name = String(raw || '').trim().slice(0, 10);
         if (!name || d[type].some(c => c.name === name)) continue;
-        d[type].push({ name, icon: 'tag', subs: [] });
+        d[type].push({ name, icon: 'tag', subs: [], subIcons: {} });
         changed = true;
       }
     }
@@ -456,7 +492,7 @@ const CategoryTree = (() => {
     if (name.length > 10) return { ok: false, error: '分类名称最多 10 个字' };
     const d = load();
     if (d[t].some(c => c.name === name)) return { ok: false, error: '分类已存在' };
-    d[t].push({ name, icon: ICON_IDS.has(icon) ? icon : 'tag', subs: [] });
+    d[t].push({ name, icon: ICON_IDS.has(icon) ? icon : 'tag', subs: [], subIcons: {} });
     persist();
     return { ok: true, name };
   }
@@ -487,7 +523,7 @@ const CategoryTree = (() => {
     return { ok: true };
   }
 
-  function addSub(type, category, rawSub) {
+  function addSub(type, category, rawSub, icon) {
     const d = load();
     const t = typeOf(type);
     const cat = d[t].find(c => c.name === category);
@@ -498,8 +534,11 @@ const CategoryTree = (() => {
     if (cat.subs.includes(sub)) return { ok: false, error: '已经有这个子类' };
     if (cat.subs.length >= 40) return { ok: false, error: '子类数量已达上限' };
     cat.subs.push(sub);
+    cat.subIcons = cat.subIcons || {};
+    const chosen = ICON_IDS.has(icon) ? icon : (DEFAULT_SUB_ICONS[t]?.[category]?.[sub] || cat.icon);
+    if (chosen) cat.subIcons[sub] = chosen;
     persist();
-    return { ok: true, sub };
+    return { ok: true, sub, icon: chosen };
   }
 
   function removeSub(type, category, sub) {
@@ -510,23 +549,128 @@ const CategoryTree = (() => {
     const index = cat.subs.indexOf(sub);
     if (index < 0) return { ok: false, error: '子类不存在' };
     cat.subs.splice(index, 1);
+    if (cat.subIcons) delete cat.subIcons[sub];
     persist();
     return { ok: true };
   }
 
-  // 账本与统计里用「主分类 / 子类」的组合名保存，这里取回主分类对应图标
-  function iconFor(value) {
-    const main = String(value || '').trim().split(/\s*[/／·]\s*/)[0];
-    if (!main) return '';
+  function updateSubIcon(type, category, sub, icon) {
+    const d = load();
+    const t = typeOf(type);
+    const cat = d[t].find(c => c.name === category);
+    if (!cat || !cat.subs.includes(sub)) return { ok: false, error: '子类不存在' };
+    if (!ICON_IDS.has(icon)) return { ok: false, error: '图标不存在' };
+    cat.subIcons = cat.subIcons || {};
+    cat.subIcons[sub] = icon;
+    persist();
+    return { ok: true, icon };
+  }
+
+  function reorder(type, names) {
+    const d = load();
+    const t = typeOf(type);
+    if (!Array.isArray(names) || names.length !== d[t].length) return { ok: false, error: '排序数据不完整' };
+    const map = new Map(d[t].map(c => [c.name, c]));
+    const next = [];
+    for (const name of names) { const cat = map.get(name); if (!cat) return { ok: false, error: '分类已变化，请重试' }; next.push(cat) }
+    d[t] = next;
+    persist();
+    return { ok: true };
+  }
+
+  function iconFor(main) {
+    const name = String(main || '').trim().split(/\s*[/／·]\s*/)[0];
+    if (!name) return '';
     const d = load();
     for (const type of ['expense', 'income']) {
-      const cat = d[type].find(c => c.name === main);
+      const cat = d[type].find(c => c.name === name);
       if (cat) return cat.icon;
     }
     return '';
   }
 
-  return { load, list, find, mergeNative, addCategory, updateCategory, deleteCategory, addSub, removeSub, iconFor, persist, ICONS };
+  /** Looks up an icon for a full "主分类 / 子分类" path, falling back to the main category icon. */
+  function iconForSub(type, main, sub) {
+    const d = load();
+    const t = typeOf(type);
+    const cat = d[t].find(c => c.name === main) || d.expense.find(c => c.name === main) || d.income.find(c => c.name === main);
+    if (!cat) return '';
+    const chosen = sub && cat.subIcons && cat.subIcons[sub];
+    return ICON_IDS.has(chosen) ? chosen : cat.icon;
+  }
+
+  function iconForCategory(value) {
+    const parts = String(value || '').trim().split(/\s*[/／]\s*/);
+    const main = parts[0] || '';
+    const sub = parts.slice(1).join(' / ');
+    if (sub) {
+      const d = load();
+      for (const type of ['expense', 'income']) {
+        const cat = d[type].find(c => c.name === main);
+        if (cat && cat.subIcons && ICON_IDS.has(cat.subIcons[sub])) return cat.subIcons[sub];
+      }
+    }
+    return iconFor(main);
+  }
+
+  return { load, list, find, mergeNative, addCategory, updateCategory, deleteCategory, addSub, removeSub, updateSubIcon, reorder, iconFor, iconForSub, iconForCategory, persist, ICONS, DEFAULT_SUB_ICONS };
+})();
+
+/* 长按拖动排序：分类管理页与记账页共用，松手后按最终 DOM 顺序回写 */
+const CategorySort = (() => {
+  let sorting = false;
+  let sortedAt = 0;
+  const isSorting = () => sorting;
+  const justSorted = () => Date.now() - sortedAt < 350;
+  function attach(container, itemSelector, getKeys, onReorder, holdMs = 320) {
+    if (!container) return;
+    container.addEventListener('pointerdown', event => {
+      if (event.button !== 0 && event.pointerType === 'mouse') return;
+      const item = event.target.closest(itemSelector);
+      if (!item || !container.contains(item)) return;
+      const control = event.target.closest('button,input,a');
+      if (control && control !== item) return;
+      const startX = event.clientX, startY = event.clientY;
+      let timer = setTimeout(begin, holdMs);
+      let began = false;
+      function begin() {
+        timer = null; began = true; sorting = true;
+        container.classList.add('sort-active');
+        item.classList.add('sort-dragging');
+        if (navigator.vibrate) navigator.vibrate(12);
+        if (typeof notify === 'function') notify('拖动调整顺序，松手保存');
+      }
+      function move(ev) {
+        if (!began) {
+          if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 10) { clearTimeout(timer); timer = null; }
+          return;
+        }
+        ev.preventDefault();
+        const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(itemSelector);
+        if (!under || under === item || !container.contains(under)) return;
+        const items = [...container.querySelectorAll(itemSelector)];
+        const from = items.indexOf(item), to = items.indexOf(under);
+        if (from < 0 || to < 0) return;
+        if (from < to) under.after(item); else under.before(item);
+      }
+      function end() {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (!began) return;
+        container.classList.remove('sort-active');
+        item.classList.remove('sort-dragging');
+        sorting = false; sortedAt = Date.now();
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', end);
+        document.removeEventListener('pointercancel', end);
+        const keys = [...container.querySelectorAll(itemSelector)].map(el => el.dataset.sortKey);
+        if (keys.join('|') !== getKeys().join('|')) onReorder(keys);
+      }
+      document.addEventListener('pointermove', move, { passive: false });
+      document.addEventListener('pointerup', end);
+      document.addEventListener('pointercancel', end);
+    });
+  }
+  return { attach, isSorting, justSorted };
 })();
 
 /* --------------------------------------------------------------------------
@@ -538,6 +682,7 @@ const CategoryUI = (() => {
   let type = 'expense';
   let collapsed = new Set();
   let editor = null;
+  let pendingSubIcon = '';
   let menu = null;
   let standalone = false;
   let standaloneClose = null;
@@ -593,10 +738,14 @@ const CategoryUI = (() => {
       const subs = cat.subs || [];
       const open = !collapsed.has(cat.name);
       const chips = subs.length
-        ? subs.map(sub => `<span class="cm-chip"><span>${esc(sub)}</span><button aria-label="删除子类 ${esc(sub)}" data-cm-cat="${esc(cat.name)}" data-cm-delsub="${esc(sub)}" type="button"><i aria-hidden="true" class="fa-solid fa-xmark"></i></button></span>`).join('')
+        ? subs.map(sub => {
+            const icon = (cat.subIcons && cat.subIcons[sub]) || cat.icon;
+            return `<span class="cm-chip" data-cm-subedit="${esc(cat.name)}|${esc(sub)}" title="点击更换图标"><i aria-hidden="true" class="fa-solid fa-${icon}"></i><span>${esc(sub)}</span><button aria-label="删除子类 ${esc(sub)}" data-cm-cat="${esc(cat.name)}" data-cm-delsub="${esc(sub)}" type="button"><i aria-hidden="true" class="fa-solid fa-xmark"></i></button></span>`;
+          }).join('')
         : '<span class="cm-chip-empty">还没有子类</span>';
       return `<div class="cm-group${open ? '' : ' collapsed'}" data-cm-group="${esc(cat.name)}">
-        <div class="cm-row" data-cm-toggle="${esc(cat.name)}" role="button" tabindex="0" aria-expanded="${open}">
+        <div class="cm-row" data-cm-toggle="${esc(cat.name)}" data-sort-key="${esc(cat.name)}" role="button" tabindex="0" aria-expanded="${open}">
+          <span class="cm-grip" aria-hidden="true" title="长按拖动排序"><i class="fa-solid fa-grip-vertical"></i></span>
           <span class="cm-dot ${type}"><i aria-hidden="true" class="fa-solid fa-${cat.icon}"></i></span>
           <span class="cm-name">${esc(cat.name)}</span>
           <span class="cm-count">${subs.length} 个子类</span>
@@ -605,6 +754,7 @@ const CategoryUI = (() => {
         <div class="cm-subs">
           <div class="cm-chips">${chips}</div>
           <div class="cm-addsub">
+            <button class="cm-sub-icon-btn" data-cm-subicon="${esc(cat.name)}" title="选择新子分类的图标" type="button"><i aria-hidden="true" class="fa-solid fa-${pendingSubIcon || CategoryTree.iconForSub(type, cat.name, '')}"></i></button>
             <input aria-label="添加到 ${esc(cat.name)} 的子类名称" maxlength="12" placeholder="添加子类，如「早餐」" type="text"/>
             <button data-cm-addsub="${esc(cat.name)}" type="button">添加</button>
           </div>
@@ -637,6 +787,8 @@ const CategoryUI = (() => {
     wrap.innerHTML = `<div class="cm-scrim"></div>
       <div aria-label="${esc(name)} 操作" class="cm-menu" role="dialog">
         <div class="cm-menu-title">${esc(name)}</div>
+        <button class="cm-menu-item" data-cm-act="up" type="button">上移一位</button>
+        <button class="cm-menu-item" data-cm-act="down" type="button">下移一位</button>
         <button class="cm-menu-item" data-cm-act="edit" type="button">编辑分类</button>
         <button class="cm-menu-item danger" data-cm-act="delete" type="button">删除分类</button>
         <button class="cm-menu-item cancel" data-cm-act="cancel" type="button">取消</button>
@@ -649,6 +801,16 @@ const CategoryUI = (() => {
         closeMenu();
         if (action === 'edit') openEditor(name);
         else if (action === 'delete') openDelete(name);
+        else if (action === 'up' || action === 'down') {
+          const names = CategoryTree.list(type).map(c => c.name);
+          const i = names.indexOf(name);
+          const j = action === 'up' ? i - 1 : i + 1;
+          if (i >= 0 && j >= 0 && j < names.length) {
+            [names[i], names[j]] = [names[j], names[i]];
+            CategoryTree.reorder(type, names);
+            render(); refreshManual(); toast('已保存排序');
+          }
+        }
       };
     });
   }
@@ -742,26 +904,35 @@ const CategoryUI = (() => {
   }
 
   // 新建 / 编辑分类面板
-  function openEditor(name) {
+  function openEditor(name, options = {}) {
     const old = $('cm-editor');
     if (old) old.remove();
+    const sub = options.sub || null;
+    const addIcon = options.addSubIcon || null;
     const cat = name ? CategoryTree.find(type, name) : null;
     if (name && !cat) { toast('分类不存在'); return; }
-    editor = { original: cat ? cat.name : null, icon: cat ? cat.icon : 'tag' };
+    const title = sub ? '编辑子分类图标' : addIcon ? '选择子分类图标' : cat ? '编辑分类' : '新建分类';
+    const initialIcon = sub ? CategoryTree.iconForSub(type, sub.main, sub.sub)
+      : addIcon ? (pendingSubIcon || CategoryTree.iconForSub(type, addIcon.main, ''))
+      : cat ? cat.icon : 'tag';
+    editor = { original: cat ? cat.name : null, icon: initialIcon, sub, addIcon };
     const wrap = document.createElement('div');
     wrap.id = 'cm-editor';
     wrap.className = 'cm-editor';
+    const nameField = (sub || addIcon)
+      ? `<div class="cm-field"><span>子分类</span><div class="cm-field-value">${esc(sub ? sub.sub : addIcon.main + ' · 新子类')}</div></div>`
+      : `<label class="cm-field" for="ce-name"><span>分类名称</span>
+          <input autocomplete="off" id="ce-name" maxlength="10" placeholder="${cat ? '分类名称' : '如：咖啡'}" type="text" value="${cat ? esc(cat.name) : ''}"/>
+        </label>`;
     wrap.innerHTML = `<div class="cm-scrim"></div>
-      <div aria-label="${cat ? '编辑分类' : '新建分类'}" class="cm-editor-panel" role="dialog">
+      <div aria-label="${title}" class="cm-editor-panel" role="dialog">
         <div class="cm-editor-head">
           <button id="ce-cancel" type="button">取消</button>
-          <b>${cat ? '编辑分类' : '新建分类'}</b>
-          <button class="primary" id="ce-save" type="button">保存</button>
+          <b>${title}</b>
+          <button class="primary" id="ce-save" type="button">${addIcon ? '选用' : '保存'}</button>
         </div>
-        <label class="cm-field" for="ce-name"><span>分类名称</span>
-          <input autocomplete="off" id="ce-name" maxlength="10" placeholder="${cat ? '分类名称' : '如：咖啡'}" type="text" value="${cat ? esc(cat.name) : ''}"/>
-        </label>
-        <div class="cm-icon-head"><span>选择图标</span><small>${type === 'income' ? '收入分类' : '支出分类'}</small></div>
+        ${nameField}
+        <div class="cm-icon-head"><span>选择图标</span><small>${sub ? '子分类图标' : addIcon ? '新子分类图标' : type === 'income' ? '收入分类' : '支出分类'}</small></div>
         <label class="cm-search" for="ce-icon-search"><i aria-hidden="true" class="fa-solid fa-magnifying-glass"></i>
           <input autocomplete="off" id="ce-icon-search" maxlength="20" placeholder="搜索图标，如「咖啡」「mug」" type="search"/>
         </label>
@@ -773,7 +944,7 @@ const CategoryUI = (() => {
     $('ce-cancel').onclick = closeOverlays;
     $('ce-icon-search').oninput = event => renderIcons(event.target.value);
     $('ce-save').onclick = saveEditor;
-    $('ce-name').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); saveEditor(); } });
+    if ($('ce-name')) $('ce-name').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); saveEditor(); } });
     renderIcons('');
     // 编辑已有分类时把当前图标滚到可视区域，避免 260 个图标里找不到已选项
     if (cat) {
@@ -784,6 +955,20 @@ const CategoryUI = (() => {
 
   function saveEditor() {
     if (!editor) return;
+    if (editor.sub) {
+      const result = CategoryTree.updateSubIcon(type, editor.sub.main, editor.sub.sub, editor.icon);
+      if (!result.ok) { toast(result.error || '保存失败'); return; }
+      closeOverlays(); render(); refreshManual(); toast('已更换子分类图标'); return;
+    }
+    if (editor.addIcon) {
+      const main = editor.addIcon.main;
+      pendingSubIcon = editor.icon;
+      closeOverlays(); render(); toast('已选择图标，请输入子类名称并添加');
+      const btn = document.querySelector(`[data-cm-addsub="${CSS.escape(main)}"]`);
+      const input = btn && btn.parentElement.querySelector('input');
+      if (input) input.focus();
+      return;
+    }
     const nameInput = $('ce-name');
     const name = nameInput ? nameInput.value.trim() : '';
     const result = editor.original
@@ -816,6 +1001,7 @@ const CategoryUI = (() => {
       };
     });
     $('cm-list').addEventListener('click', event => {
+      if (CategorySort.justSorted()) return;
       const more = event.target.closest('[data-cm-menu]');
       if (more) { event.stopPropagation(); openMenu(more.dataset.cmMenu); return; }
       const del = event.target.closest('[data-cm-delsub]');
@@ -828,12 +1014,21 @@ const CategoryUI = (() => {
         refreshManual();
         return;
       }
+      const iconBtn = event.target.closest('[data-cm-subicon]');
+      if (iconBtn) { event.stopPropagation(); openEditor(null, { addSubIcon: { main: iconBtn.dataset.cmSubicon } }); return; }
+      const subEdit = event.target.closest('[data-cm-subedit]');
+      if (subEdit) {
+        const [main, sub] = subEdit.dataset.cmSubedit.split('|');
+        openEditor(null, { sub: { main, sub } });
+        return;
+      }
       const add = event.target.closest('[data-cm-addsub]');
       if (add) {
         const cat = add.dataset.cmAddsub;
         const input = add.parentElement.querySelector('input');
-        const result = CategoryTree.addSub(type, cat, input ? input.value : '');
+        const result = CategoryTree.addSub(type, cat, input ? input.value : '', pendingSubIcon);
         if (!result.ok) { toast(result.error || '添加失败'); if (input) input.focus(); return; }
+        pendingSubIcon = '';
         render();
         refreshManual();
         const next = document.querySelector(`[data-cm-addsub="${CSS.escape(cat)}"]`);
@@ -856,6 +1051,9 @@ const CategoryUI = (() => {
       const button = input.parentElement.querySelector('[data-cm-addsub]');
       if (button) button.click();
     });
+    CategorySort.attach($('cm-list'), '.cm-row[data-sort-key]',
+      () => CategoryTree.list(type).map(c => c.name),
+      names => { if (CategoryTree.reorder(type, names).ok) { render(); refreshManual(); toast('已保存排序'); } });
   }
 
   bind();

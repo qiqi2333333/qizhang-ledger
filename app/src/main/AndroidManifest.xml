@@ -3,10 +3,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 仅用于设置中手动点击「检查更新」时访问 GitHub 公共发布信息；记账、识别、统计与备份均不联网。网络代码隔离在 net.ankio.ledger.update.UpdateChecker。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <queries>
         <package android:name="com.tencent.mm" />
         <package android:name="com.eg.android.AlipayGphone" />
         <package android:name="com.taobao.taobao" />
+        <package android:name="com.tencent.mobileqq" />
     </queries>
     <application android:name=".LedgerApp" android:label="柒账" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/AppTheme" android:allowBackup="false" android:fullBackupContent="false"

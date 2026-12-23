@@ -76,6 +76,12 @@ object LocalOcrBillParser {
     private val corporateSuffix = Regex("(?:有限(?:责任)?公司|股份有限公司|集团有限公司|科技有限公司|网络科技有限公司|信息技术有限公司)$")
     private val productNoise = Regex("^(?:美团订单|订单号|交易单号|商户单号|订单编号)[-—:]?[0-9A-Za-z_-]{6,}$")
     private val medicalCategory = Regex("医院|药房|药店|医疗")
+    // 微信红包详情页：标题为「XX的红包」，领取后为「已存入零钱」，发出后为「红包金额X元，等待对方领取」。
+    private val redPacketTitle = Regex("^(.{1,40}?)的红包$")
+    private val redPacketReceivedStatus = Regex("已存入零钱|已收[款钱]|已领取|领取成功|已到账")
+    private val redPacketSentStatus = Regex("等待对方领取|待对方领取|对方尚未领取|红包金额")
+    private val redPacketAmount = Regex("红包金额[：:]?\\s*([0-9]+(?:\\.[0-9]{1,2})?)\\s*元?")
+    private val redPacketBlessingNoise = Regex("封面由个人制作|已存入零钱|等待对方领取|回复表情到聊天|已退还|已退回|领取")
 
     fun parse(
         lines: List<LocalOcrLine>,
@@ -116,6 +122,14 @@ object LocalOcrBillParser {
             livePaymentAt?.let { it in 946_656_000_000L..capturedAt }==true && header?.second?.let { it>0 }==true
         // A success banner must never override a password/pending payment on the same image.
         if (!isRefund && pending.containsMatchIn(compact)) return null
+        // 微信红包详情页没有「支付成功/收款成功」字样：领取后为「已存入零钱」，发出后为「等待对方领取」。
+        // 标题「XX的红包」里的 XX 才是对方名称，祝福语只是备注，不能作为商户。
+        val redTitle = clean.firstOrNull { redPacketTitle.matches(it.text.replace(" ", "")) }
+        if (redTitle != null) {
+            val receivedRed = clean.any { redPacketReceivedStatus.containsMatchIn(it.text) }
+            val sentRed = clean.any { redPacketSentStatus.containsMatchIn(it.text) }
+            if (receivedRed || sentRed) return parseRedPacket(clean, redTitle, receivedRed, capturedAt, width, height)
+        }
         if (!isRefund && !manualExpense && !verifiedLiveExpense && !paid.containsMatchIn(compact) && !received.containsMatchIn(compact)) return null
         val direction = when {
             isRefund -> Direction.EXPENSE
@@ -355,6 +369,55 @@ object LocalOcrBillParser {
         // 公司全称去掉冗余尾巴；但保留测试中的合法短全称（如「合成云计算有限公司」）。
         if (name.length >= 14) name = name.replace(corporateSuffix, "").trim()
         return name.take(80)
+    }
+
+    /** WeChat red packet detail pages: sender name is the merchant, blessing is only a note. */
+    private fun parseRedPacket(
+        lines: List<LocalOcrLine>,
+        title: LocalOcrLine,
+        received: Boolean,
+        capturedAt: Long,
+        width: Int,
+        height: Int,
+    ): ParsedBill {
+        val sender = cleanMerchant(title.text.replace(" ", "").removeSuffix("的红包"))
+            .trim('：', ':', '-', '—', '.', '。')
+        val merchant = if (received) sender.ifBlank { "微信红包" } else "发出红包"
+        val amount = if (received) {
+            headerAmount(lines, width, height)?.second
+                ?: lines.mapNotNull { readMoney(it.text) }.filter { it > 0 }.distinct().singleOrNull()
+        } else {
+            lines.firstNotNullOfOrNull { row ->
+                redPacketAmount.find(row.text.replace(" ", ""))?.groupValues?.get(1)?.let(Money::parseCents)
+            }
+        }
+        val blessing = lines.firstOrNull { row ->
+            row !== title && row.text.length in 2..60 &&
+                !redPacketBlessingNoise.containsMatchIn(row.text) &&
+                !uiText.containsMatchIn(row.text) &&
+                !datePattern.containsMatchIn(row.text) &&
+                readMoney(row.text) == null &&
+                (title.bottom <= 0 || row.top >= title.bottom)
+        }?.text?.trim()
+        val reasons = mutableListOf<String>()
+        if (amount == null || amount <= 0) reasons += "红包金额不明确"
+        val detail = buildString {
+            append(if (received) "已识别红包领取页" else "已识别红包发出页（等待对方领取）")
+            if (!blessing.isNullOrBlank()) append("；祝福：$blessing")
+            if (reasons.isNotEmpty()) append("；").append(reasons.joinToString("；"))
+        }
+        return ParsedBill(
+            amountCents = amount,
+            direction = if (received) Direction.INCOME else Direction.EXPENSE,
+            merchant = merchant,
+            category = if (received) "红包" else "红包礼金",
+            occurredAt = capturedAt,
+            transactionId = null,
+            reliable = reasons.isEmpty(),
+            reason = detail,
+            timeExplicit = false,
+            refund = null,
+        )
     }
 
     /** Extract a meaningful product description; ignore pure order numbers and label text. */

@@ -16,6 +16,7 @@ import org.json.JSONObject
 internal class ResultCategoryPanel(private val context:Context) {
     private var root:View?=null
     private var menu:View?=null
+    private var heightAnimator:android.animation.ValueAnimator?=null
     private var onClose:(()->Unit)?=null
     private var box:LinearLayout?=null
     private var direction="EXPENSE"
@@ -37,9 +38,9 @@ internal class ResultCategoryPanel(private val context:Context) {
         this.activeMain=if(list.any {it.name==parsed.first})parsed.first else list.first().name
         val selected=list.firstOrNull {it.name==activeMain}
         this.activeSub=if(parsed.first==activeMain && selected?.subs?.contains(parsed.second)==true)parsed.second else ""
-        if(android.animation.ValueAnimator.areAnimatorsEnabled())(bar.parent as? android.view.ViewGroup)?.let {
-            android.transition.TransitionManager.beginDelayedTransition(it,android.transition.AutoTransition().apply {duration=200})
-        }
+        // TransitionManager.AutoTransition on the whole card animates its bounds through
+        // the parent container; during collapse that briefly loses the card's rounded
+        // outline (square flash + pause). Animate only the inline menu height instead.
         val content=LinearLayout(context).apply {
             orientation=LinearLayout.VERTICAL
             background=colors.background(colors.surface,18)
@@ -51,18 +52,40 @@ internal class ResultCategoryPanel(private val context:Context) {
         val measuredWidth=(bar.width-bar.paddingLeft-bar.paddingRight).coerceAtLeast(colors.dp(200))
         content.measure(View.MeasureSpec.makeMeasureSpec(measuredWidth,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED))
         val maxHeight=(context.resources.displayMetrics.heightPixels-colors.dp(320)).coerceAtLeast(colors.dp(120)).coerceAtMost(colors.dp(292))
+        val targetHeight=content.measuredHeight.coerceAtMost(maxHeight)
+        val params=LinearLayout.LayoutParams(-1,0)
         target.removeAllViews()
-        target.addView(scroll,LinearLayout.LayoutParams(-1,content.measuredHeight.coerceAtMost(maxHeight)))
+        target.addView(scroll,params)
+        heightAnimator?.cancel()
+        if(android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            heightAnimator=android.animation.ValueAnimator.ofInt(0,targetHeight).apply {
+                duration=180
+                interpolator=android.view.animation.DecelerateInterpolator()
+                addUpdateListener { value -> params.height=value.animatedValue as Int;scroll.requestLayout() }
+                start()
+            }
+        } else { params.height=targetHeight;heightAnimator=null }
         root=bar;menu=scroll;onClose=closed
         return true
     }
 
     fun close(notify:Boolean=true) {
         val callback=onClose;onClose=null
-        if(notify && android.animation.ValueAnimator.areAnimatorsEnabled())(root?.parent as? android.view.ViewGroup)?.let {
-            android.transition.TransitionManager.beginDelayedTransition(it,android.transition.AutoTransition().apply {duration=200})
-        }
-        menu?.let {(it.parent as? android.view.ViewGroup)?.removeView(it)}
+        val view=menu
+        val params=view?.layoutParams
+        heightAnimator?.cancel();heightAnimator=null
+        if(notify && view!=null && params!=null && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            heightAnimator=android.animation.ValueAnimator.ofInt(params.height,0).apply {
+                duration=150
+                interpolator=android.view.animation.AccelerateInterpolator()
+                addUpdateListener { value -> params.height=value.animatedValue as Int;view.requestLayout() }
+                addListener(object:android.animation.AnimatorListenerAdapter(){
+                    override fun onAnimationEnd(animation:android.animation.Animator) {(view.parent as? android.view.ViewGroup)?.removeView(view)}
+                    override fun onAnimationCancel(animation:android.animation.Animator) {(view.parent as? android.view.ViewGroup)?.removeView(view)}
+                })
+                start()
+            }
+        } else view?.let {(it.parent as? android.view.ViewGroup)?.removeView(it)}
         menu=null;root=null;box=null;choose=null;onDirection=null
         if(notify)callback?.invoke()
     }
@@ -177,7 +200,13 @@ internal class ResultCategoryPanel(private val context:Context) {
                     layoutParams=LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f)
                 }
                 cell.addView(TextView(context).apply {
-                    text=sub.take(1);textSize=12f;gravity=Gravity.CENTER;includeFontPadding=false;setTypeface(typeface,Typeface.BOLD)
+                    val glyph=ResultCategoryGlyphs.glyph(context,entry.subIcons[sub].orEmpty())
+                    if(glyph!=null) {
+                        text=glyph;textSize=14f;setTypeface(ResultCategoryGlyphs.typeface(context),Typeface.NORMAL)
+                    } else {
+                        text=sub.take(1);textSize=12f;setTypeface(typeface,Typeface.BOLD)
+                    }
+                    gravity=Gravity.CENTER;includeFontPadding=false
                     setTextColor(if(on)android.graphics.Color.WHITE else colors.secondary)
                     background=colors.circle(if(on)colors.primary else (if(colors.dark)0xff2B3446.toInt() else android.graphics.Color.WHITE))
                     if(on)elevation=colors.dp(2).toFloat()
@@ -235,8 +264,8 @@ internal object ResultCategoryGlyphs {
 }
 
 /** Category tree synced from the web page (qizhang.categoryTree.v2) with built-in defaults as fallback. */
-internal object ResultCategoryCatalog {
-    data class Entry(val name:String,val icon:String,val subs:List<String>)
+object ResultCategoryCatalog {
+    data class Entry(val name:String,val icon:String,val subs:List<String>,val subIcons:Map<String,String> = emptyMap())
     private const val PREFS="category_tree"
     private const val KEY="tree"
 
@@ -256,15 +285,43 @@ internal object ResultCategoryCatalog {
             val subs=ArrayList<String>()
             item.optJSONArray("subs")?.let {subsArray ->
                 for(j in 0 until subsArray.length()) {
-                    val sub=subsArray.optString(j).trim()
+                    val raw=subsArray.opt(j)
+                    val sub=(if(raw is JSONObject)raw.optString("name") else raw?.toString()).orEmpty().trim()
                     if(sub.isNotEmpty() && !subs.contains(sub) && subs.size<40)subs.add(sub)
                 }
             }
             val icon=item.optString("icon").trim().ifBlank { defaultIcon(type,name) }
-            out.add(Entry(name,icon,subs))
+            val icons=HashMap<String,String>()
+            item.optJSONObject("subIcons")?.let { map ->
+                for(sub in subs) {
+                    val glyph=map.optString(sub).trim()
+                    if(glyph.isNotEmpty())icons[sub]=glyph
+                }
+            }
+            out.add(Entry(name,icon,subs,icons))
         }
         return if(out.isEmpty())defaults(type) else out
     }
+
+    /** All category paths currently present in the user's editable category tree. */
+    fun choices(context:Context,direction:String):Set<String> {
+        val out=HashSet<String>()
+        list(context,direction).forEach { entry ->
+            out+=entry.name
+            entry.subs.forEach { sub -> out+=sub;out+="${entry.name} / $sub" }
+        }
+        return out
+    }
+
+    fun isValid(context:Context,direction:String,category:String):Boolean {
+        val clean=category.trim()
+        val options=choices(context,direction)
+        return clean in options || options.any { it.equals(clean,ignoreCase=true) }
+    }
+
+    /** First category of the user's current tree, never a deleted/hard-coded legacy category. */
+    fun fallback(context:Context,direction:String):String =
+        list(context,direction).firstOrNull()?.name ?: if(direction=="INCOME")"其他收入" else "其他"
 
     private fun defaultIcon(type:String,name:String):String=defaults(type).firstOrNull {it.name==name}?.icon ?: "tag"
 

@@ -29,6 +29,9 @@ data class LocalIconResult(val candidates: List<IconCandidate>, val selected: Ic
  */
 object LocalIconLocator {
     private val status = Regex("支付成功|付款成功|转账成功|交易成功|已入账|已记账|已收款|识别成功|记账成功|当前状态")
+    private val redPacketTitle = Regex("^(.{1,40}?)的红包$")
+    private val transferTo = Regex("^(?:转账给|转给|向)(.{1,60}?)(?:\\([^)]*\\)|（[^）]*）)?(?:转账)?$")
+    private val awaitingReceipt = Regex("^待(.{1,60}?)确认收款$")
     private val transfer = Regex("扫.{0,3}码付款|转账给|转账成功|转账时间|收款方备注|二维码收款")
     private val platform = Regex("^(微信|微信支付|支付宝|支付寶|财付通|云闪付)$")
     private val interfaceCopy = Regex("订单|交易|账单|当前|状态|金额|详情|零钱|余额|成功|失败|退款|备注|小程序|门店|喜欢|收藏|优惠|完成|返回")
@@ -68,6 +71,14 @@ object LocalIconLocator {
             LocalIconResult(c, selected, reason, SystemClock.elapsedRealtime() - started)
         if (Regex("保存修改|编辑记账信息|删除账单").containsMatchIn(compact(ocr.rawText)))
             return done(emptyList(), null, "ledger_editor_not_payment_source")
+        // 红包详情页上半部是个人定制封面（大面积红色/照片），整图边缘颜色高度分散，
+        // 通用背景判定会直接拒绝；但头像固定位于「XX的红包」标题左侧，可单独定位。
+        locateRedPacketAvatar(bitmap, ocr, merchant)?.let {
+            return done(listOf(it), it, "red_packet_avatar")
+        }
+        locateTransferAvatar(bitmap, ocr, merchant)?.let {
+            return done(listOf(it), it, "transfer_avatar")
+        }
         // 浅色卡片上的白底 logo：边缘采样可能混入卡片灰色，导致背景被误判为「照片背景」。
         // 只有当边缘颜色高度分散（真正的照片/渐变）时才拒绝，纯色浅底与白底一律继续定位。
         if (bg.min()<210 && edge.count { difference(it,bg)<=30 }<edge.size*.8) {
@@ -250,6 +261,90 @@ object LocalIconLocator {
             }
         }
         return done(candidates, accepted.singleOrNull(), if(accepted.isEmpty()) "no_verified_candidate" else "located_by_layout")
+    }
+
+    /** Finds a square avatar inside a bounded search cell on a uniform band of the page. */
+    private fun avatarIn(bitmap: Bitmap, area: Rect, minSide: Int, maxSide: Int, minDensity: Double, anchor: String): IconCandidate? {
+        val w = bitmap.width
+        val cw = area.width(); val ch = area.height()
+        if (cw < minSide || ch < minSide || cw <= 0 || ch <= 0) return null
+        val border = (area.left until area.right).flatMap { x ->
+            listOf(bitmap.getPixel(x, area.top), bitmap.getPixel(x, area.bottom - 1))
+        } + (area.top until area.bottom).flatMap { y ->
+            listOf(bitmap.getPixel(area.left, y), bitmap.getPixel(area.right - 1, y))
+        }
+        val localBg = background(border)
+        if (border.count { difference(it, localBg) <= 20 } < border.size * .7) return null
+        val mask = ByteArray(cw * ch)
+        for (y in area.top until area.bottom) for (x in area.left until area.right) {
+            if (difference(bitmap.getPixel(x, y), localBg) > 22) mask[(y - area.top) * cw + (x - area.left)] = 1
+        }
+        val queue = IntArray(mask.size)
+        var best: Rect? = null; var bestInk = 0
+        for (start in mask.indices) {
+            if (mask[start].toInt() != 1) continue
+            var head = 0; var tail = 1; queue[0] = start; mask[start] = 0
+            var l = cw; var r = 0; var t = ch; var b = 0
+            while (head < tail) {
+                val i = queue[head++]; val x = i % cw; val y = i / cw
+                l = minOf(l, x); r = maxOf(r, x); t = minOf(t, y); b = maxOf(b, y)
+                for (ny in maxOf(0, y - 1)..minOf(ch - 1, y + 1)) for (nx in maxOf(0, x - 1)..minOf(cw - 1, x + 1)) {
+                    val next = ny * cw + nx
+                    if (mask[next].toInt() == 1) { mask[next] = 0; queue[tail++] = next }
+                }
+            }
+            val bw = r - l + 1; val bh = b - t + 1
+            if (l == 0 || r == cw - 1 || t == 0 || b == ch - 1) continue
+            if (bw !in minSide..maxSide || bh !in minSide..maxSide) continue
+            if (bw.toDouble() / bh !in .65..1.55) continue
+            val density = tail.toDouble() / (bw * bh)
+            if (density < minDensity || tail <= bestInk) continue
+            bestInk = tail
+            best = Rect(l + area.left, t + area.top, r + area.left + 1, b + area.top + 1)
+        }
+        val box = best ?: return null
+        val side = maxOf(box.width(), box.height())
+        val left = (box.exactCenterX() - side / 2.0).toInt().coerceIn(0, bitmap.width - side)
+        val top = (box.exactCenterY() - side / 2.0).toInt().coerceIn(0, bitmap.height - side)
+        return IconCandidate(Rect(left, top, left + side, top + side), anchor, .95, null)
+    }
+
+    /** WeChat red-packet avatar sits directly left of the "XX的红包" title on a white band. */
+    private fun locateRedPacketAvatar(bitmap: Bitmap, ocr: LocalOcrResult, merchant: String?): IconCandidate? {
+        val title = ocr.lines.firstOrNull { redPacketTitle.matches(compact(it.text)) }?.box ?: return null
+        if (title.top < bitmap.height * .15 || title.bottom > bitmap.height * .75) return null
+        val w = bitmap.width
+        val cy = title.exactCenterY()
+        fun cell(left: Float, right: Float) = Rect(
+            left.toInt().coerceAtLeast(0), (cy - w * .075).toInt().coerceAtLeast(0),
+            right.toInt().coerceAtMost(w), (cy + w * .075).toInt().coerceAtMost(bitmap.height))
+        val anchor = merchant ?: "红包"
+        // 常规布局：头像在标题检测框左侧；OCR 偶尔把头像并入文本框时再尝试重叠区域。
+        return avatarIn(bitmap, cell(title.left - w * .14f, title.left - w * .005f), (w * .035).toInt(), (w * .13).toInt(), .30, anchor)
+            ?: avatarIn(bitmap, cell(title.left - w * .02f, title.left + w * .12f), (w * .045).toInt(), (w * .13).toInt(), .40, anchor)
+    }
+
+    /** WeChat transfer result puts the counterparty avatar on the right of "转账给 XX" (or left of "待XX确认收款"). */
+    private fun locateTransferAvatar(bitmap: Bitmap, ocr: LocalOcrResult, merchant: String?): IconCandidate? {
+        if (merchant.isNullOrBlank()) return null
+        val w = bitmap.width
+        val row = ocr.lines.firstOrNull { line ->
+            val text = compact(line.text)
+            val name = transferTo.find(text)?.groupValues?.get(1)
+                ?: awaitingReceipt.find(text)?.groupValues?.get(1) ?: return@firstOrNull false
+            merchantAnchorMatches(name, merchant)
+        } ?: return null
+        val box = row.box ?: return null
+        if (box.top < bitmap.height * .05 || box.bottom > bitmap.height * .75) return null
+        val cy = box.exactCenterY()
+        fun cell(left: Int, right: Int) = Rect(
+            left.coerceAtLeast(0), (cy - w * .09).toInt().coerceAtLeast(0),
+            right.coerceAtMost(w), (cy + w * .09).toInt().coerceAtMost(bitmap.height))
+        // 转账成功页的对方头像固定在标题行右侧较远处；收款详情页可能在标题左侧。
+        val rightCell = cell(maxOf((box.right + w * .01).toInt(), (w * .68).toInt()), (w * .98).toInt())
+        val leftCell = cell(0, minOf((box.left - w * .01).toInt(), (w * .30).toInt()))
+        return avatarIn(bitmap, rightCell, (w * .035).toInt(), (w * .16).toInt(), .30, merchant)
+            ?: avatarIn(bitmap, leftCell, (w * .035).toInt(), (w * .16).toInt(), .30, merchant)
     }
 
     /** A square crop with a guard band. Original coordinates remain unpadded in JSON. */

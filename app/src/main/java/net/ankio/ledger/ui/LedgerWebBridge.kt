@@ -1005,6 +1005,46 @@ class LedgerWebBridge(private val activity: MainActivity) {
         failure(error.message ?: "保存赞赏码失败，请重试").toString()
     }
 
+    @JavascriptInterface
+    fun appVersion(): String = JSONObject().put("ok", true)
+        .put("version", BuildConfig.VERSION_NAME).put("code", BuildConfig.VERSION_CODE).toString()
+
+    /**
+     * Runs the isolated update check off the UI thread. The result is pushed back to the page via
+     * window.UpdateUI.onResult; this method never blocks WebView and is the only bridge touching
+     * net.ankio.ledger.update.UpdateChecker.
+     */
+    @JavascriptInterface
+    fun checkUpdate() {
+        val version = BuildConfig.VERSION_NAME
+        updateExecutor.execute {
+            val result = net.ankio.ledger.update.UpdateChecker.check(version)
+            if (activity.isFinishing || activity.isDestroyed) return@execute
+            val payload = JSONObject.quote(result.toString())
+            activity.runOnUiThread {
+                if (!activity.isFinishing && !activity.isDestroyed) runCatching {
+                    activity.webView.evaluateJavascript("window.UpdateUI&&window.UpdateUI.onResult($payload)", null)
+                }
+            }
+        }
+    }
+
+    /** Opens only the project's own GitHub pages in the system browser. */
+    @JavascriptInterface
+    fun openExternal(url: String): String = try {
+        val clean = url.trim()
+        checkInput(clean.startsWith("https://github.com/qiqi2333333/qizhang-ledger"), "仅支持打开柒账项目页面")
+        onMain { activity.openExternalLink(clean) }
+        JSONObject().put("ok", true).toString()
+    } catch (error: Exception) { failure(error.message ?: "无法打开链接").toString() }
+
+    /** Opens the QQ group card (group files live inside), falling back to copying the group number. */
+    @JavascriptInterface
+    fun openQQGroup(): String = try {
+        onMain { activity.openQQGroup(net.ankio.ledger.update.UpdateChecker.QQ_GROUP_SCHEME, net.ankio.ledger.update.UpdateChecker.QQ_GROUP) }
+        JSONObject().put("ok", true).toString()
+    } catch (error: Exception) { failure(error.message ?: "无法打开 QQ 群").toString() }
+
     private fun failure(message: String) = JSONObject().put("ok", false).put("error", message)
     private class InvalidInput(message: String) : IllegalArgumentException(message)
 
@@ -1014,5 +1054,9 @@ class LedgerWebBridge(private val activity: MainActivity) {
         // WebView's JavaScript numbers must represent record IDs without rounding.
         const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
         val DECIMAL = Regex("[0-9]+(?:\\.[0-9]{1,2})?")
+        val updateExecutor: java.util.concurrent.ExecutorService =
+            java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "qizhang-update-check").apply { isDaemon = true }
+            }
     }
 }

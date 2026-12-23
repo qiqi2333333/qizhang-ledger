@@ -690,9 +690,9 @@ class MainActivity : Activity() {
     fun privacy(origin:android.graphics.RectF?=null,originRadius:Float?=null) {
         if(modelPage?.isClosing==true)modelPage?.dismiss(false)
         if(modelPage!=null)return
-        val sheet=MintDialog(this,"隐私与许可","数据仅存本机 · 不联网 · 免责声明")
-        sheet.content.addView(sheet.text("柒账不联网、不注册账号、不含任何统计与埋点。\n\n全部账目、账户、分类、截图与设置只保存在这台设备；卸载或清除应用数据即删除，请主动导出备份。\n\n识别在本机完成，截图不上传；只检查你主动开启并选择的应用的支付成功页，不读取短信或其他应用通知，不代你操作付款。",14,MintDialog.INK).apply { setPadding(0,0,0,sheet.dp(14)) })
-        val privacyDetails=sheet.text("数据存放\n本应用不申请网络权限、不联网、不注册账号、不含任何统计与埋点。全部账目、账户、分类、截图与设置都保存在当前设备本地，只存在于这台设备。卸载应用或清除应用数据即删除全部数据，我们没有任何副本，也无法帮你找回。换机不会自动同步，请先导出备份。\n\n权限说明\n只使用本地能力：本机账本存储；相册或文件选择仅在你主动导入账单截图、导入账单或导出备份时使用；无障碍（页面识别）仅用于你主动开启的支付成功页自动识别与摇一摇截图。自动识别只检查你选择的应用中的前台付款成功页，先确认成功状态与唯一金额并核对当前页面后再截图，识别在本机完成，截图和账本不上传。出现密码、验证、输入框或无法确认的页面会直接跳过，不通过截图猜测结果。不申请悬浮窗权限，不读取短信或其他应用通知，不代你点击、收款或支付。可随时暂停识别、移除所选应用或撤销系统授权。\n\n免责声明\n本应用为个人开发并免费提供，按「现状」提供，不对记账结果的准确性、完整性作出担保。因误操作、设备丢失、卸载重装或存储被清理导致的数据丢失，开发者不承担责任。\n\n应用中的分类、图标与配色为原创绘制；涉及的银行与支付品牌标识仅用于账户识别，权利归各自所有者。若你自行导入图片，请确保拥有相应使用权。\n\n本应用不构成任何财务、税务或投资建议。\n\n许可\n项目代码基于 GPL-3.0-only 开源，允许使用、研究、修改与再分发；分发衍生程序时，须遵守 GPL 的对应源码与许可要求。第三方组件许可见「关于 → 许可与第三方声明」。",14,MintDialog.MUTED).apply { visibility=View.GONE }
+        val sheet=MintDialog(this,"隐私与许可","数据仅存本机 · 仅检查更新按需联网 · 免责声明")
+        sheet.content.addView(sheet.text("柒账的记账、识别与统计默认完全离线，不注册账号、不含任何统计与埋点。\n\n全部账目、账户、分类、截图与设置只保存在这台设备；卸载或清除应用数据即删除，请主动导出备份。\n\n唯一的联网行为：当你在设置中主动点击「检查更新」时，向 GitHub 公共接口查询最新版本号与更新说明；不上传账本、截图或任何个人信息，不点击则不发起任何网络请求。\n\n识别在本机完成，截图不上传；只检查你主动开启并选择的应用的支付成功页，不读取短信或其他应用通知，不代你操作付款。",14,MintDialog.INK).apply { setPadding(0,0,0,sheet.dp(14)) })
+        val privacyDetails=sheet.text("数据存放\n本应用核心功能不联网、不注册账号、不含任何统计与埋点；仅「检查更新」在你主动点击时访问 GitHub 公开接口获取版本信息，不发送任何本地数据。全部账目、账户、分类、截图与设置都保存在当前设备本地，只存在于这台设备。卸载应用或清除应用数据即删除全部数据，我们没有任何副本，也无法帮你找回。换机不会自动同步，请先导出备份。\n\n权限说明\n网络权限仅用于检查更新（仅访问 GitHub 公开接口，可由「检查更新」页面了解详情）。其余只使用本地能力：本机账本存储；相册或文件选择仅在你主动导入账单截图、导入账单或导出备份时使用；无障碍（页面识别）仅用于你主动开启的支付成功页自动识别与摇一摇截图。自动识别只检查你选择的应用中的前台付款成功页，先确认成功状态与唯一金额并核对当前页面后再截图，识别在本机完成，截图和账本不上传。出现密码、验证、输入框或无法确认的页面会直接跳过，不通过截图猜测结果。不申请悬浮窗权限，不读取短信或其他应用通知，不代你点击、收款或支付。可随时暂停识别、移除所选应用或撤销系统授权。\n\n免责声明\n本应用为个人开发并免费提供，按「现状」提供，不对记账结果的准确性、完整性作出担保。因误操作、设备丢失、卸载重装或存储被清理导致的数据丢失，开发者不承担责任。\n\n应用中的分类、图标与配色为原创绘制；涉及的银行与支付品牌标识仅用于账户识别，权利归各自所有者。若你自行导入图片，请确保拥有相应使用权。\n\n本应用不构成任何财务、税务或投资建议。\n\n许可\n项目代码基于 GPL-3.0-only 开源，允许使用、研究、修改与再分发；分发衍生程序时，须遵守 GPL 的对应源码与许可要求。第三方组件许可见「关于 → 许可与第三方声明」。",14,MintDialog.MUTED).apply { visibility=View.GONE }
         sheet.content.addView(sheet.button("查看完整说明").apply {
             setOnClickListener {
                 val expanded=privacyDetails.visibility!=View.VISIBLE
@@ -736,6 +736,23 @@ class MainActivity : Activity() {
         sheet.action("导出诊断包（ZIP）") { sheet.dismiss();exportDiagnostics() }
         sheet.action("清空调试日志") { ledger.executionLog.clear();sheet.dismiss();message("调试已停止，日志已清空") }
         sheet.action("关闭") { sheet.dismiss() };sheet.show()
+    }
+
+    /** Opens an allow-listed project page in the system browser (update check only). */
+    fun openExternalLink(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            .onFailure { message("未找到可打开链接的浏览器") }
+    }
+
+    /** Opens the QQ group card; if QQ is unavailable the group number is copied for manual search. */
+    fun openQQGroup(scheme: String, group: String) {
+        val opened = runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(scheme))); true }.getOrDefault(false)
+        if (opened) return
+        runCatching {
+            getSystemService(android.content.ClipboardManager::class.java)
+                ?.setPrimaryClip(android.content.ClipData.newPlainText("QQ群号", group))
+        }
+        message("未找到 QQ，群号 $group 已复制，可在 QQ 中搜索加入后查看群文件")
     }
 
     fun showAbout(origin:android.graphics.RectF?=null,originRadius:Float?=null) {
