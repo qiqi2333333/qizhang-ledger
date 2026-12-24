@@ -765,8 +765,7 @@ class MainActivity : Activity() {
     }
 
     fun showAbout(origin:android.graphics.RectF?=null,originRadius:Float?=null) {
-        if(modelPage?.isClosing==true)modelPage?.dismiss(false)
-        if(modelPage!=null)return
+        // About fits comfortably in a centered modal; license sub-pages remain full-screen pages.
         val sheet=MintDialog(this,"柒账","每一笔都有数 · ${BuildConfig.VERSION_NAME}")
         sheet.label("为什么做这个 App")
         sheet.content.addView(sheet.text("平时想把账记清楚，却总会遇到这些小麻烦：付款时忘了记，月底想补又记不清；账单散在不同应用里，手动一笔笔填也很费时间。\n\n所以做了柒账，希望把日常记账变得简单一点。能识别的收支少填几步，需要补充的账单随时记录，让每个月的钱花在哪里更清楚。\n\n支付后自动识别记账，漏记时摇一摇或导入截图补录；识别、账本和统计都在本机完成，无需账号或服务器。",15,MintDialog.INK))
@@ -779,7 +778,7 @@ class MainActivity : Activity() {
         var afterDismiss:(()->Unit)?=null
         sheet.action("许可与第三方声明") { afterDismiss={ showLicenses() };sheet.dismiss() }
         sheet.onPageDismiss { if(!isFinishing&&!isDestroyed)afterDismiss?.invoke() }
-        sheet.showEmbedded(this,origin,originRadius,"about-page")
+        sheet.show()
     }
 
     private fun showLicenses() {
