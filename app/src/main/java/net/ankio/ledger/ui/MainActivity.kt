@@ -765,7 +765,7 @@ class MainActivity : Activity() {
     }
 
     fun showAbout(origin:android.graphics.RectF?=null,originRadius:Float?=null) {
-        // About fits comfortably in a centered modal; license sub-pages remain full-screen pages.
+        // About, license overview and all license text viewers are centered modals.
         val sheet=MintDialog(this,"柒账","每一笔都有数 · ${BuildConfig.VERSION_NAME}")
         sheet.label("为什么做这个 App")
         sheet.content.addView(sheet.text("平时想把账记清楚，却总会遇到这些小麻烦：付款时忘了记，月底想补又记不清；账单散在不同应用里，手动一笔笔填也很费时间。\n\n所以做了柒账，希望把日常记账变得简单一点。能识别的收支少填几步，需要补充的账单随时记录，让每个月的钱花在哪里更清楚。\n\n支付后自动识别记账，漏记时摇一摇或导入截图补录；识别、账本和统计都在本机完成，无需账号或服务器。",15,MintDialog.INK))
@@ -790,7 +790,7 @@ class MainActivity : Activity() {
         sheet.action("字体与图标声明") { afterDismiss={ showOfflineNotices(true) };sheet.dismiss() }
         sheet.action("返回关于柒账",true) { afterDismiss={ showAbout() };sheet.dismiss() }
         sheet.onPageDismiss { if(!isFinishing&&!isDestroyed)afterDismiss?.invoke() }
-        sheet.showEmbedded(this,null,pageTag="licenses-page")
+        sheet.show()
     }
     private fun showOfflineNotices(fonts:Boolean,projectLicense:Boolean=false) {
         val sheet=MintDialog(this,if(projectLicense)"项目开源协议 · GPL-3.0" else if(fonts)"字体与图标声明" else "第三方依赖声明")
@@ -809,11 +809,11 @@ class MainActivity : Activity() {
                 assets.open("web/vendor/LICENSE.txt").bufferedReader().use { it.readText() }.htmlEncode()+"</pre>","text/html","utf-8",null)
             else loadUrl("file:///android_asset/licenses/${if(projectLicense)"project-GPL-3.0.txt" else "index.html"}")
         }
-        sheet.content.addView(viewer,android.widget.LinearLayout.LayoutParams(-1,(resources.displayMetrics.heightPixels*.55f).toInt()))
+        sheet.content.addView(viewer,android.widget.LinearLayout.LayoutParams(-1,(resources.displayMetrics.heightPixels*.56f).toInt()))
         var returning=false
         sheet.action("返回许可说明",true) { returning=true;sheet.dismiss() }
         sheet.onPageDismiss { viewer.destroy();if(returning&&!isFinishing&&!isDestroyed)showLicenses() }
-        sheet.showEmbedded(this,null,pageTag="third-party-notices-page")
+        sheet.show()
     }
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray) {
         super.onRequestPermissionsResult(requestCode,permissions,grantResults); refresh()

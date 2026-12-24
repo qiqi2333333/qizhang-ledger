@@ -59,8 +59,8 @@
 - 版本 `1.0.1`（versionCode 131）的 SHA-256 校验值（`versionCode` 131 高于此前的 `0.6.1-beta` 测试包 129 / 130，测试包可直接覆盖升级）：
 
 ```
-f6e4f3df4a31efbf2e7d7f0cf569a4852f25694d0af2ffd2fee5d5a49fbb8e21  qizhang-1.0.1-release-arm64-v8a.apk
-9f974dde898447f44d5d7326859c7cae257f13002698de278c1cf701ec0160b1  qizhang-1.0.1-release-x86_64.apk
+51261493672f50a032304b67249663d39c09f91fb19666ee92cb80c4c93d4fab  qizhang-1.0.1-release-arm64-v8a.apk
+23d4ab52007b6f544a3311cb730172dcd2328321ed3fa206422853242e12300a  qizhang-1.0.1-release-x86_64.apk
 ```
 
 ## 交流群
