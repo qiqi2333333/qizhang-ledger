@@ -18,8 +18,16 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>
+    <style name="MintDialogWindowAnimation" parent="android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/mint_dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/mint_dialog_exit</item>
+    </style>
     <style name="NativeControlsDialog" parent="NativeControlsDialogBase"/>
     <style name="NativeControlsDialogBase" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowAnimationStyle">@style/MintDialogWindowAnimation</item>
+        <item name="android:backgroundDimAmount">0.38</item>
+        <item name="android:windowBlurBehindEnabled">true</item>
+        <item name="android:windowBlurBehindRadius">18dp</item>
         <item name="android:datePickerStyle">@style/NativeControlsDatePicker</item>
         <item name="android:colorAccent">@color/native_control_accent</item>
         <item name="android:colorControlActivated">@color/native_control_accent</item>

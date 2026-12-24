@@ -17,6 +17,7 @@ data class LedgerAccount(
     val type: AccountType = AccountType.ASSET,
     val includedInAssets: Boolean = true,
     val icon: String = "",
+    val cardType: String = "",
 ) {
     fun validate() {
         require(id >= 0) { "账户编号无效" }
@@ -25,11 +26,13 @@ data class LedgerAccount(
         require(description.length <= 80) { "账户说明最多 80 个字符" }
         require(amountCents in -Money.MAX_CENTS..Money.MAX_CENTS) { "账户余额无效" }
         require(kind in KINDS) { "账户类型无效" }
+        require(cardType in CARD_TYPES) { "银行卡类型无效" }
         require(icon.isEmpty() || icon.length<=120 && Regex("^/account-icon/[a-f0-9]{32}\\.(png|jpg|webp)$").matches(icon)) { "账户图标无效" }
     }
 
     companion object {
         const val MAX_EDITABLE_NAME_LENGTH = 20
+        val CARD_TYPES = setOf("", "savings", "credit", "social", "fund")
         val EXTRA_KINDS = setOf("unionpay","jdpay","meituan","douyin","applepay","googlepay","paypal","visa","mastercard","mealcard","transit","stored","card","creditcard","huabei","baitiao","cash2")
         val KINDS = setOf("bank", "alipay", "wechat", "cash", "custom") + EXTRA_KINDS + AccountBanks.entries.map { it.kind }
         fun nameKey(name:String):String = java.text.Normalizer.normalize(name,java.text.Normalizer.Form.NFKC)

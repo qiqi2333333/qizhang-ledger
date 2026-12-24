@@ -175,6 +175,7 @@ class LedgerWebBridge(private val activity: MainActivity) {
             accounts.put(JSONObject().put("id", account.id).put("uid", account.uid)
                 .put("name", account.name).put("description", account.description)
                 .put("amountCents", account.amountCents).put("kind", account.kind).put("type", account.type.name).put("icon", account.icon)
+                .put("cardType", account.cardType)
                 .put("includedInAssets",account.includedInAssets)
                 .put("isDefault",defaultAccountUid==account.uid)
                 .put("isWechatDefault",channelDefaults["wechat"]==account.uid)
@@ -490,6 +491,7 @@ class LedgerWebBridge(private val activity: MainActivity) {
         val cents = magnitude?.let { if(amount.startsWith("-"))-it else it } ?: throw InvalidInput("账户余额无效或过大")
         val kind = string(input, "kind", 16)
         checkInput(kind in LedgerAccount.KINDS, "账户图标类型无效")
+        val cardType = if (input.has("cardType")) string(input, "cardType", 16) else null
         val name=enteredName.ifBlank { AccountBanks.entries.firstOrNull { it.kind==kind }?.label ?: when(kind) {
             "bank"->"银行卡";"alipay"->"支付宝";"wechat"->"微信支付";"cash"->"现金";
             "unionpay"->"云闪付";"jdpay"->"京东支付";"meituan"->"美团支付";"douyin"->"抖音支付";
@@ -510,7 +512,7 @@ class LedgerWebBridge(private val activity: MainActivity) {
                 val account=app.store.saveAccount((original ?: LedgerAccount(name = name, amountCents = cents)).copy(
                     name = name, description = description, amountCents = cents, kind = kind, type = type,
                     includedInAssets=if(input.has("includedInAssets"))input.getBoolean("includedInAssets") else original?.includedInAssets?:true,
-                    icon = requestedIcon ?: original?.icon.orEmpty()))
+                    icon = requestedIcon ?: original?.icon.orEmpty(), cardType = cardType ?: original?.cardType.orEmpty()))
                 if(input.has("isDefault")) {
                     if(input.getBoolean("isDefault"))app.store.setDefaultAccount(account.uid)
                 }
@@ -554,6 +556,18 @@ class LedgerWebBridge(private val activity: MainActivity) {
         }
         app.changed();JSONObject().put("ok",true).toString()
     }catch(error:Exception){failure(error.message?:"默认账户设置失败").toString()}
+
+    @JavascriptInterface
+    fun reorderAccounts(json: String): String = try {
+        checkInput(json.length <= 20_000, "账户排序数据过大")
+        val array = JSONArray(json)
+        val uids = buildList { for (index in 0 until array.length()) add(array.getString(index)) }
+        synchronized(app.store) { app.store.reorderAccounts(uids) }
+        app.changed()
+        JSONObject().put("ok", true).toString()
+    } catch (error: Exception) {
+        failure(error.message ?: "保存账户排序失败").toString()
+    }
 
     @JavascriptInterface
     fun accountDetails(uid:String,month:String,filter:String,offset:Int):String=try {

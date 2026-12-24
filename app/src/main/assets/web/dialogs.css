@@ -1,0 +1,298 @@
+/* Unified modal system: compact centered dialogs and full-screen page overlays.
+   Loaded after all feature styles so legacy bottom-sheet geometry cannot leak through. */
+
+/* ---------- 0. Unified modal scrim (light/dark) across every centered dialog ---------- */
+:root{
+  --modal-scrim-bg:rgba(15,23,42,.38);
+  --modal-scrim-filter:blur(14px);
+}
+:root[data-theme="dark"]{
+  --modal-scrim-bg:rgba(0,0,0,.54);
+}
+:root[data-theme="dark"] #record-shade,
+:root[data-theme="dark"] #record-shade.reference-record-shade{
+  background:rgba(0,0,0,.54);
+}
+#sheet.sheet-modal::backdrop,
+#wheel-sheet::backdrop,
+#detailDialog::backdrop,
+#record-shade,
+#record-shade.reference-record-shade,
+.cm-scrim{
+  background:var(--modal-scrim-bg);
+  -webkit-backdrop-filter:var(--modal-scrim-filter);
+  backdrop-filter:var(--modal-scrim-filter);
+}
+/* Full-screen pages own an opaque background; their backdrop never shows content */
+#sheet.sheet-full::backdrop,
+#sheet.account-library-sheet::backdrop,
+#sheet.account-editor-sheet::backdrop,
+#sheet.bill-receipt-screen::backdrop{
+  background:var(--paper);
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+}
+
+@keyframes dialogPageIn{
+  from{opacity:0;transform:translateY(8px)}
+  to{opacity:1;transform:none}
+}
+#manual-panel.page-enter,#sheet.page-enter{
+  animation:dialogPageIn calc(.18s * var(--motion-scale,1)) ease-out both;
+}
+/* 分类管理（设置入口与记账页分类管理共用）随页面打开做同一进入动画 */
+#category-manager:not([hidden]){
+  animation:dialogPageIn calc(.18s * var(--motion-scale,1)) ease-out both;
+}
+html.motion-reduced #manual-panel.page-enter,html.motion-reduced #sheet.page-enter,html.motion-reduced #category-manager:not([hidden]){animation:none}
+
+/* ---------- 1. Compact centered modal (#sheet.sheet-modal, #wheel-sheet) ---------- */
+/* 所有居中弹窗统一为「问题诊断」动画（QizhangModal WAAPI 驱动）：中心缩放 + 淡入淡出 */
+#sheet.sheet-modal,#wheel-sheet,#detailDialog,#record-panel,.cm-menu,.cm-dialog{transform-origin:50% 50%}
+#detailDialog.sms-sheet{animation:none!important}
+.cm-menu,.cm-dialog{animation:none!important}
+
+#sheet.sheet-modal[open],
+#wheel-sheet[open]{
+  position:fixed;top:0;right:0;bottom:0;left:0;
+  width:min(calc(100vw - 24px),420px);max-width:420px;
+  height:fit-content;max-height:84vh;max-height:min(84dvh,780px);
+  margin:auto;padding:0;border:1px solid var(--line);border-radius:24px;
+  overflow:hidden;background:var(--paper);color:var(--ink);
+  box-shadow:0 22px 64px rgba(16,24,48,.24),0 4px 16px rgba(16,24,48,.10);
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+#sheet.sheet-modal[open] .sheet-heading,
+#wheel-sheet[open] .sheet-heading{
+  flex:none;margin:0;padding:18px 18px 8px;background:transparent;border:0;
+}
+#sheet.sheet-modal[open] .sheet-heading h2,
+#wheel-sheet[open] .sheet-heading h2{
+  font-size:17px;font-weight:650;line-height:1.4;margin:0;color:var(--ink);
+}
+#sheet.sheet-modal[open] .sheet-heading>button,
+#wheel-sheet[open] .sheet-heading>button{
+  flex:none;width:36px;height:36px;min-width:36px;min-height:36px;
+  border-radius:18px;background:var(--well);color:var(--muted);font-size:21px;line-height:1;
+}
+#sheet.sheet-modal[open] #sheet-content,
+#wheel-sheet[open] #wheel-sheet-content{
+  flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;
+  padding:0 18px max(18px,env(safe-area-inset-bottom));scroll-padding:14px;
+}
+#sheet.sheet-modal[open] .sheet-copy{margin-top:4px}
+#sheet.sheet-modal[open] .sheet-actions{margin-top:16px}
+#sheet.sheet-modal[open] .sheet-actions>button{min-height:44px;border-radius:14px}
+#sheet.sheet-modal[open].account-picker-sheet #sheet-content{padding-top:2px}
+
+/* ---------- 2. Full-screen page overlay (#sheet.sheet-full) ---------- */
+#sheet.sheet-full[open]{
+  position:fixed;top:0;right:0;bottom:0;left:0;
+  width:100%;max-width:none;height:100vh;height:100dvh;max-height:100vh;max-height:100dvh;
+  margin:0;padding:0;border:0;border-radius:0;overflow:hidden;
+  background:var(--paper);color:var(--ink);box-shadow:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+#sheet.sheet-full .sheet-heading{
+  flex:none;margin:0;padding:calc(14px + env(safe-area-inset-top, 0px)) 16px 12px;
+  background:var(--paper);border-bottom:1px solid var(--line);
+}
+#sheet.sheet-full .sheet-heading h2{
+  font-size:18px;font-weight:650;line-height:1.4;margin:0;color:var(--ink);
+}
+#sheet.sheet-full .sheet-heading>button{
+  flex:none;width:38px;height:38px;min-width:38px;min-height:38px;
+  border-radius:19px;background:var(--well);color:var(--muted);font-size:22px;line-height:1;
+}
+#sheet.sheet-full #sheet-content{
+  display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:auto;
+  overscroll-behavior:contain;padding:14px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+}
+#sheet.sheet-full .change-empty{
+  flex:1 1 auto;justify-content:center;padding:24px 12px;
+}
+#sheet.sheet-full .recurring-add{margin-top:auto;flex:none;min-height:48px;border-radius:16px;font-size:15px}
+#sheet.sheet-full .sheet-actions{margin-top:18px}
+#sheet.sheet-full .sheet-actions>button{min-height:46px;border-radius:15px}
+
+/* Full pages that own their internal layout */
+#sheet.sheet-full.bill-report-sheet #sheet-content{padding:0;overflow:hidden}
+#sheet.sheet-full.bill-receipt-screen[open]{background:#dcdfe5}
+#sheet.sheet-full.bill-receipt-screen .sheet-heading{display:none}
+#sheet.sheet-full.bill-receipt-screen #sheet-content{padding:0;overflow:hidden}
+#sheet.sheet-full.capture-viewer #sheet-content{padding:12px 14px calc(18px + env(safe-area-inset-bottom, 0px));overflow:auto}
+#sheet.sheet-full.account-library-sheet,
+#sheet.sheet-full.account-editor-sheet{
+  max-width:560px;margin:0 auto;overflow-y:auto;overflow-x:hidden;
+}
+#sheet.sheet-full.account-library-sheet #sheet-content,
+#sheet.sheet-full.account-editor-sheet #sheet-content{
+  display:block;flex:0 0 auto;min-height:0;overflow:visible;padding:0;
+}
+#sheet.sheet-full.account-library-sheet .sheet-heading,
+#sheet.sheet-full.account-editor-sheet .sheet-heading{display:none!important}
+
+/* ---------- 3. Manual entry, bill editor, category editor: full-screen ---------- */
+#manual-panel{
+  position:fixed;top:0;bottom:0;left:0;right:0;
+  width:100%;max-width:none;height:100vh;height:100dvh;max-height:none;
+  margin:0;border-radius:0!important;box-shadow:none;
+}
+#manual-panel.transfer-mode{height:100vh;height:100dvh;max-height:none}
+#manual-panel.cm-open{border-radius:0!important}
+#manual-shade{background:rgba(20,22,26,.35)}
+.manual-panel-content{height:100%}
+
+/* 账单详情 / 截图补录：居中弹窗，背景磨砂遮罩，内部滚动 */
+#record-panel{
+  position:fixed;top:0;right:0;bottom:0;left:0;
+  width:min(calc(100vw - 24px),440px);max-width:440px;
+  height:fit-content;max-height:86vh;max-height:min(86dvh,820px);
+  margin:auto;padding:0;border:1px solid var(--line);border-radius:24px!important;
+  overflow:hidden;background:var(--paper);color:var(--ink);
+  box-shadow:0 22px 64px rgba(16,24,48,.26),0 4px 16px rgba(16,24,48,.12);
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  display:flex;flex-direction:column;
+}
+#record-panel[hidden]{display:none}
+#record-panel.reference-record-panel{border-radius:24px!important;background:var(--paper)}
+#record-panel .page-grip{display:none!important}
+#record-panel .record-panel-content{
+  flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;scrollbar-width:none;
+}
+#record-panel .record-panel-content::-webkit-scrollbar{display:none}
+#record-panel #import.reference-record{padding-top:18px!important;padding-bottom:24px!important}
+#record-panel #import.compact-record:not(.reference-record){padding-bottom:22px!important}
+/* 账单详情底部操作区：透明底、不吸底，消除按钮背后的浅色矩形块 */
+#record-panel .reference-record .actions,
+#record-panel .reference-record .actions[data-theme],
+:root[data-theme="dark"] #record-panel .reference-record .actions{
+  position:static!important;
+  background:transparent!important;
+  background-image:none!important;
+  box-shadow:none!important;
+  border:0!important;
+  border-radius:0!important;
+  padding:2px 0 0!important;
+  margin:0!important;
+}
+@media(orientation:landscape){
+  #record-panel{width:min(calc(100vw - 32px),520px);max-width:520px;max-height:90dvh}
+}
+
+.cm-editor{background:var(--paper)}
+.cm-editor .cm-scrim{display:none}
+.cm-editor .cm-editor-panel{
+  height:100%;max-height:100%;border:0;border-radius:0;box-shadow:none;
+  padding:calc(14px + env(safe-area-inset-top, 0px)) 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  background:var(--paper);color:var(--ink);
+  animation:dialogPageIn calc(.18s * var(--motion-scale,1)) ease-out both;
+}
+html.motion-reduced .cm-editor .cm-editor-panel{animation:none}
+:root[data-theme="dark"] .cm-editor .cm-editor-panel{background:var(--paper);border:0;box-shadow:none}
+
+/* ---------- 4. Permission flow dialog (native WebView page) ---------- */
+#detailDialog[open],
+#detailDialog.sms-sheet[open]{
+  position:fixed;top:0;right:0;bottom:0;left:0;
+  width:min(calc(100vw - 24px),420px);max-width:420px;
+  height:fit-content;max-height:86vh;max-height:min(86dvh,780px);
+  margin:auto;padding:22px 18px 18px;border-radius:24px;
+  overflow:auto;background:var(--paper);color:var(--ink);
+  box-shadow:0 22px 64px rgba(16,24,48,.24);
+}
+
+/* ---------- 5. Edge-to-edge window & safe areas (WebView paints behind system bars) ---------- */
+.native-app #ledger,
+.native-app #stats,
+.native-app #assets,
+.native-app #account-detail{
+  padding-top:calc(24px + env(safe-area-inset-top, 0px));
+  padding-bottom:calc(110px + env(safe-area-inset-bottom, 0px));
+}
+.native-app #settings.mobile-active{
+  padding-top:calc(20px + env(safe-area-inset-top, 0px));
+  padding-bottom:calc(90px + env(safe-area-inset-bottom, 0px));
+}
+@media(max-height:780px){
+  .native-app #settings.mobile-active{
+    padding-top:calc(14px + env(safe-area-inset-top, 0px));
+    padding-bottom:calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media(max-height:700px){.native-app #settings.mobile-active{padding-top:calc(8px + env(safe-area-inset-top, 0px))}}
+@media(max-height:650px){.native-app #settings.mobile-active{padding-top:calc(6px + env(safe-area-inset-top, 0px))}}
+@media(orientation:landscape){
+  .native-app #ledger,
+  .native-app #stats,
+  .native-app #assets,
+  .native-app #account-detail{padding-bottom:calc(95px + env(safe-area-inset-bottom, 0px))}
+}
+
+.native-app .bottom-nav{
+  height:calc(82px + env(safe-area-inset-bottom, 0px));
+  padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px));
+}
+@media(orientation:landscape){.native-app .bottom-nav{height:calc(76px + env(safe-area-inset-bottom, 0px))}}
+
+/* Full-screen overlays that own their padding instead of a sheet heading. */
+#manual-panel #manual{
+  padding-top:calc(12px + env(safe-area-inset-top, 0px));
+  padding-bottom:calc(8px + env(safe-area-inset-bottom, 0px));
+}
+#manual-panel #manual.income-entry{padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px))}
+#category-manager.cat-manager{
+  padding:calc(12px + env(safe-area-inset-top, 0px)) 16px calc(8px + env(safe-area-inset-bottom, 0px));
+}
+
+.reward-header,.update-header{
+  height:calc(56px + env(safe-area-inset-top, 0px));
+  padding-top:calc(4px + env(safe-area-inset-top, 0px));
+}
+.reward-scroll,.update-scroll{padding-bottom:calc(40px + env(safe-area-inset-bottom, 0px))}
+
+.account-detail-footer{padding-bottom:calc(22px + env(safe-area-inset-bottom, 0px))}
+.report-footer{padding-bottom:calc(20px + env(safe-area-inset-bottom, 0px))}
+#sheet.sheet-full.bill-receipt-screen #sheet-content{padding-top:env(safe-area-inset-top, 0px)}
+#sheet.sheet-full.bill-receipt-screen .receipt-scroll{padding-bottom:calc(36px + env(safe-area-inset-bottom, 0px))}
+
+#sheet.account-library-sheet .acct-lib{padding-bottom:calc(28px + env(safe-area-inset-bottom, 0px))}
+#sheet.account-library-sheet .acct-lib-nav{
+  height:calc(52px + env(safe-area-inset-top, 0px));
+  padding-top:env(safe-area-inset-top, 0px);
+  box-sizing:border-box;
+}
+#sheet.account-editor-sheet .acct-nav{
+  height:calc(52px + env(safe-area-inset-top, 0px));
+  padding-top:env(safe-area-inset-top, 0px);
+  box-sizing:border-box;
+}
+#sheet.account-editor-sheet .acct-nav .acct-icon-btn{top:calc(4px + env(safe-area-inset-top, 0px))}
+#sheet.account-editor-sheet .acct-nav .acct-pill-btn{top:calc(8px + env(safe-area-inset-top, 0px))}
+#sheet.account-editor-sheet .acct-form-body{padding-bottom:calc(28px + env(safe-area-inset-bottom, 0px))}
+
+/* Settings / main pages scroll beneath the status bar with a soft frosted edge. */
+.scroll-glass-top{
+  position:fixed;top:0;left:0;right:0;
+  height:calc(env(safe-area-inset-top, 0px) + 40px);
+  z-index:15;pointer-events:none;opacity:0;
+  background:linear-gradient(to bottom,rgba(248,250,252,.78) 0%,rgba(248,250,252,.48) 52%,rgba(248,250,252,0) 100%);
+  -webkit-backdrop-filter:blur(22px) saturate(1.18);
+  backdrop-filter:blur(22px) saturate(1.18);
+  -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 40%,transparent 100%);
+  mask-image:linear-gradient(to bottom,#000 0%,#000 40%,transparent 100%);
+  transition:opacity calc(.18s * var(--motion-scale, 1)) ease;
+}
+body.scroll-glass-on .scroll-glass-top{opacity:1}
+:root[data-theme="dark"] .scroll-glass-top{
+  background:linear-gradient(to bottom,rgba(14,18,25,.80) 0%,rgba(14,18,25,.50) 52%,rgba(14,18,25,0) 100%);
+}
+@media(prefers-reduced-transparency:reduce){
+  .scroll-glass-top{-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+
+/* 子分类芯片长按排序幽灵样式与触控优化 */
+.cm-chip{user-select:none;-webkit-user-select:none}
+.cm-chip.sort-ghost{border-radius:10px!important;background:var(--surface)!important;box-shadow:0 10px 26px rgba(16,24,48,.20)!important}
+:root[data-theme="dark"] .cm-chip.sort-ghost{background:var(--well)!important;box-shadow:0 10px 26px rgba(0,0,0,.4)!important}

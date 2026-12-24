@@ -26,8 +26,8 @@ window.FluidMotion=(()=>{
   const presented=interrupted?{opacity:contentOpacity,clipPath:style.clipPath}:null;
   const current=panel._surface?box(panel._surface.getBoundingClientRect()):null;
   const currentRadius=panel._surface?getComputedStyle(panel._surface).borderRadius:null;
-  const shadeStyle=shade?getComputedStyle(shade):null;
-  const shadeOpacity=shadeStyle?(panel._fade?shadeStyle.opacity:reverse?'1':'0'):0;
+  // 遮罩的模糊必须从出现第一帧就生效：不做透明度渐入，避免模糊延迟到位。
+  if(shade)shade.style.opacity='1';
   const background=panel._surface?.style.background||style.background;
   stop(panel);
   if(window.QizhangMotion?.reduced?.()||matchMedia('(prefers-reduced-motion: reduce)').matches||!panel.animate){done();return}
@@ -57,11 +57,7 @@ window.FluidMotion=(()=>{
   // the whole panel, then abruptly replace it with an opaque background at rest.
   const animation=panel.animate(reveals.map(({opacity,...frame})=>frame),timing);
   panel._contentAnimations=content.map(child=>child.animate(reveals.map(({offset,opacity})=>({offset,opacity})),timing));
-  const shadeFrames=[{opacity:shadeOpacity},{opacity:reverse?0:1}];
-  // Modal backdrops use a CSS transition: older Android WebViews ignore
-  // WAAPI pseudoElement targets. Transitions reverse from the presented frame.
-  const fade=shade?shade.animate(shadeFrames,{...timing,easing}):null;
-  panel._shape=shape;panel._morph=animation;panel._fade=fade;
+  panel._shape=shape;panel._morph=animation;panel._fade=null;
   animation.onfinish=()=>{if(panel._morph!==animation)return;stop(panel);done()};
  }
  return {run,stop};

@@ -578,6 +578,21 @@ const CategoryTree = (() => {
     return { ok: true };
   }
 
+  function reorderSubs(type, category, subs) {
+    const d = load();
+    const t = typeOf(type);
+    const cat = d[t].find(c => c.name === category);
+    if (!cat) return { ok: false, error: '分类不存在' };
+    const current = Array.isArray(cat.subs) ? cat.subs : [];
+    if (!Array.isArray(subs) || subs.length !== current.length || new Set(subs).size !== new Set(current).size || subs.some(s => !current.includes(s))) {
+      return { ok: false, error: '子类已变化，请重试' };
+    }
+    if (subs.join('\u0001') === current.join('\u0001')) return { ok: true };
+    cat.subs = subs.slice();
+    persist();
+    return { ok: true };
+  }
+
   function iconFor(main) {
     const name = String(main || '').trim().split(/\s*[/／·]\s*/)[0];
     if (!name) return '';
@@ -613,65 +628,243 @@ const CategoryTree = (() => {
     return iconFor(main);
   }
 
-  return { load, list, find, mergeNative, addCategory, updateCategory, deleteCategory, addSub, removeSub, updateSubIcon, reorder, iconFor, iconForSub, iconForCategory, persist, ICONS, DEFAULT_SUB_ICONS };
+  return { load, list, find, mergeNative, addCategory, updateCategory, deleteCategory, addSub, removeSub, updateSubIcon, reorder, reorderSubs, iconFor, iconForSub, iconForCategory, persist, ICONS, DEFAULT_SUB_ICONS };
 })();
 
-/* 长按拖动排序：分类管理页与记账页共用，松手后按最终 DOM 顺序回写 */
-const CategorySort = (() => {
+/* 长按拖动排序：整卡抬起、背景缩放、邻近卡片弹性让位（FLIP）；分类管理、记账页分类与资产账户共用 */
+const SortDrag = (() => {
   let sorting = false;
   let sortedAt = 0;
   const isSorting = () => sorting;
-  const justSorted = () => Date.now() - sortedAt < 350;
-  function attach(container, itemSelector, getKeys, onReorder, holdMs = 320) {
-    if (!container) return;
+  const justSorted = () => Date.now() - sortedAt < 380;
+  const EASE = 'cubic-bezier(.22,1.28,.36,1)';
+
+  function motionMs(ms) {
+    if (document.documentElement.classList.contains('motion-reduced')) return 0;
+    const raw = getComputedStyle(document.documentElement).getPropertyValue('--motion-scale');
+    const scale = Number(raw);
+    return Number.isFinite(scale) && scale >= 0 ? Math.round(ms * scale) : ms;
+  }
+  function resolve(option) {
+    return typeof option === 'function' ? option() : (typeof option === 'string' ? document.querySelector(option) : option);
+  }
+
+  function attach(container, options) {
+    if (!container || container.dataset.sortDragBound === '1') return;
+    container.dataset.sortDragBound = '1';
+    const itemSelector = options.itemSelector;
+    const keyOf = options.keyOf || (el => el.dataset.sortKey || '');
+    const ignoreSelector = options.ignoreSelector || '';
+    const holdMs = options.holdMs || 320;
+
+    function sortableItems() {
+      return [...container.querySelectorAll(itemSelector)].filter(el => {
+        const key = keyOf(el);
+        return key !== undefined && key !== null && key !== '';
+      });
+    }
+
+    container.addEventListener('click', event => {
+      if (!justSorted()) return;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
+
     container.addEventListener('pointerdown', event => {
-      if (event.button !== 0 && event.pointerType === 'mouse') return;
-      const item = event.target.closest(itemSelector);
+      if (sorting) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      if (event.isPrimary === false) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      const item = target.closest(itemSelector);
       if (!item || !container.contains(item)) return;
-      const control = event.target.closest('button,input,a');
+      if (!sortableItems().includes(item)) return;
+      if (ignoreSelector && target.closest(ignoreSelector)) return;
+      const control = target.closest('button,input,textarea,select,a');
       if (control && control !== item) return;
+
       const startX = event.clientX, startY = event.clientY;
+      const pointerId = event.pointerId;
       let timer = setTimeout(begin, holdMs);
-      let began = false;
-      function begin() {
-        timer = null; began = true; sorting = true;
-        container.classList.add('sort-active');
-        item.classList.add('sort-dragging');
-        if (navigator.vibrate) navigator.vibrate(12);
-        if (typeof notify === 'function') notify('拖动调整顺序，松手保存');
-      }
-      function move(ev) {
-        if (!began) {
-          if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 10) { clearTimeout(timer); timer = null; }
-          return;
-        }
-        ev.preventDefault();
-        const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(itemSelector);
-        if (!under || under === item || !container.contains(under)) return;
-        const items = [...container.querySelectorAll(itemSelector)];
-        const from = items.indexOf(item), to = items.indexOf(under);
-        if (from < 0 || to < 0) return;
-        if (from < to) under.after(item); else under.before(item);
-      }
-      function end() {
+
+      function cancelPre() {
         if (timer) { clearTimeout(timer); timer = null; }
-        if (!began) return;
-        container.classList.remove('sort-active');
-        item.classList.remove('sort-dragging');
-        sorting = false; sortedAt = Date.now();
-        document.removeEventListener('pointermove', move);
-        document.removeEventListener('pointerup', end);
-        document.removeEventListener('pointercancel', end);
-        const keys = [...container.querySelectorAll(itemSelector)].map(el => el.dataset.sortKey);
-        if (keys.join('|') !== getKeys().join('|')) onReorder(keys);
+        document.removeEventListener('pointermove', preMove, true);
+        document.removeEventListener('pointerup', preUp, true);
+        document.removeEventListener('pointercancel', preUp, true);
       }
-      document.addEventListener('pointermove', move, { passive: false });
-      document.addEventListener('pointerup', end);
-      document.addEventListener('pointercancel', end);
+      function preMove(ev) {
+        if (ev.pointerId !== pointerId) return;
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 9) cancelPre();
+      }
+      function preUp(ev) {
+        if (ev.pointerId !== undefined && ev.pointerId !== pointerId) return;
+        cancelPre();
+      }
+      document.addEventListener('pointermove', preMove, true);
+      document.addEventListener('pointerup', preUp, true);
+      document.addEventListener('pointercancel', preUp, true);
+
+      function begin() {
+        timer = null;
+        cancelPre();
+        if (!item.isConnected || sortableItems().length < 2) return;
+        const initialKeys = sortableItems().map(keyOf);
+        const rect = item.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) return;
+        const grabX = startX - rect.left, grabY = startY - rect.top;
+        let lastX = startX, lastY = startY, raf = 0;
+        sorting = true;
+
+        const ghost = item.cloneNode(true);
+        ghost.removeAttribute('id');
+        ghost.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
+        ghost.querySelectorAll('[data-sort-key]').forEach(node => node.removeAttribute('data-sort-key'));
+        ghost.classList.add('sort-ghost');
+        ghost.classList.remove('sort-source', 'sort-dragging');
+        ghost.style.left = rect.left + 'px';
+        ghost.style.top = rect.top + 'px';
+        ghost.style.width = rect.width + 'px';
+        ghost.style.height = rect.height + 'px';
+        ghost.style.transform = 'translate3d(0,0,0) scale(1.04)';
+        const gRoot = resolve(options.ghostRoot) || document.body;
+        gRoot.appendChild(ghost);
+
+        item.classList.add('sort-source');
+        container.classList.add('sort-active');
+        document.documentElement.classList.add('sort-dragging');
+        const zoomEl = options.zoomTarget ? resolve(options.zoomTarget) : null;
+        if (zoomEl) zoomEl.classList.add('sort-zoom');
+        if (options.hint && typeof notify === 'function') notify(options.hint);
+        if (navigator.vibrate) { try { navigator.vibrate(12); } catch (_) {} }
+
+        function findScroller() {
+          if (options.scroller) {
+            const explicit = resolve(options.scroller);
+            if (explicit) return explicit;
+          }
+          let el = container;
+          while (el && el !== document.body && el !== document.documentElement) {
+            const style = getComputedStyle(el);
+            if (/(auto|scroll|overlay)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 2) return el;
+            el = el.parentElement;
+          }
+          return null;
+        }
+        const scroller = findScroller();
+        const extras = () => (typeof options.extras === 'function' ? options.extras() : []);
+
+        function updateOrder() {
+          if (!item.isConnected) return;
+          const centerX = lastX + (rect.width / 2 - grabX);
+          const centerY = lastY + (rect.height / 2 - grabY);
+          const others = sortableItems().filter(el => el !== item);
+          if (!others.length) return;
+          let slot = 0;
+          if (options.axis === 'grid') {
+            for (const el of others) {
+              const r = el.getBoundingClientRect();
+              const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+              if (centerY > cy + r.height * 0.34 || (Math.abs(centerY - cy) <= r.height * 0.34 && centerX > cx)) slot++;
+            }
+          } else {
+            const dy = lastY - startY;
+            const ghostTop = rect.top + dy, ghostBottom = ghostTop + rect.height;
+            for (const el of others) {
+              const r = el.getBoundingClientRect();
+              const overlap = Math.min(ghostBottom, r.bottom) - Math.max(ghostTop, r.top);
+              const threshold = Math.min(rect.height, r.height) * 0.22;
+              if (overlap > threshold) {
+                if (dy >= 0) slot++;
+              } else if (centerY > r.top + r.height / 2) {
+                slot++;
+              }
+            }
+          }
+          let current = 0;
+          for (const el of others) {
+            if (el.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING) current++;
+          }
+          if (slot === current) return;
+
+          const animated = [...others, ...extras()].filter(el => el && el !== item && el.isConnected);
+          const before = new Map(animated.map(el => [el, el.getBoundingClientRect()]));
+          if (slot >= others.length) others[others.length - 1].after(item);
+          else others[slot].before(item);
+          if (typeof options.afterLayout === 'function') options.afterLayout(item);
+          const duration = motionMs(options.flipMs || 250);
+          for (const el of animated) {
+            if (!el.isConnected) continue;
+            const a = before.get(el), b = el.getBoundingClientRect();
+            const dx = a.left - b.left, dy = a.top - b.top;
+            if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+            el._sortAnim?.cancel();
+            if (duration > 0 && el.animate) {
+              el._sortAnim = el.animate([
+                { transform: `translate3d(${dx}px,${dy}px,0)` },
+                { transform: 'translate3d(0,0,0)' }
+              ], { duration, easing: EASE });
+            }
+          }
+        }
+
+        function autoScroll() {
+          if (scroller) {
+            const hr = scroller.getBoundingClientRect();
+            const topEdge = 64;
+            const bottomEdge = scroller.id === 'assets' ? 150 : 64;
+            let step = 0;
+            const topLimit = Math.max(hr.top, 0) + topEdge;
+            const bottomLimit = Math.min(hr.bottom, innerHeight) - bottomEdge;
+            if (lastY < topLimit) step = -Math.min(12, 3 + (topLimit - lastY) * 0.22);
+            else if (lastY > bottomLimit) step = Math.min(12, 3 + (lastY - bottomLimit) * 0.22);
+            if (step) {
+              const before = scroller.scrollTop;
+              scroller.scrollTop = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, before + step));
+              if (scroller.scrollTop !== before) updateOrder();
+            }
+          }
+          raf = requestAnimationFrame(autoScroll);
+        }
+
+        function move(ev) {
+          if (ev.pointerId !== pointerId) return;
+          if (ev.cancelable) ev.preventDefault();
+          lastX = ev.clientX; lastY = ev.clientY;
+          ghost.style.transform = `translate3d(${lastX - startX}px,${lastY - startY}px,0) scale(1.04)`;
+          updateOrder();
+        }
+        function preventTouch(ev) { if (ev.cancelable) ev.preventDefault(); }
+        function end(ev) {
+          if (ev && ev.pointerId !== undefined && ev.pointerId !== pointerId) return;
+          cancelAnimationFrame(raf);
+          document.removeEventListener('pointermove', move);
+          document.removeEventListener('pointerup', end);
+          document.removeEventListener('pointercancel', end);
+          document.removeEventListener('touchmove', preventTouch);
+          ghost.remove();
+          item.classList.remove('sort-source');
+          if (zoomEl) zoomEl.classList.remove('sort-zoom');
+          container.classList.remove('sort-active');
+          document.documentElement.classList.remove('sort-dragging');
+          sorting = false; sortedAt = Date.now();
+          const keys = sortableItems().map(keyOf);
+          if (keys.join('\u0001') !== initialKeys.join('\u0001')) {
+            if (typeof options.onReorder === 'function') options.onReorder(keys);
+          }
+        }
+        document.addEventListener('pointermove', move, { passive: false });
+        document.addEventListener('pointerup', end);
+        document.addEventListener('pointercancel', end);
+        document.addEventListener('touchmove', preventTouch, { passive: false });
+        raf = requestAnimationFrame(autoScroll);
+      }
     });
   }
   return { attach, isSorting, justSorted };
 })();
+
+const CategorySort = { isSorting: SortDrag.isSorting, justSorted: SortDrag.justSorted };
 
 /* --------------------------------------------------------------------------
    分类管理界面（覆盖在 #manual 内部，样式见 theme-klein.css 第 3 节）
@@ -704,12 +897,16 @@ const CategoryUI = (() => {
     closeOverlays();
     updateSeg();
     render();
+    const host = $('manual-panel');
+    if (host) host.classList.add('cm-open');
     root().hidden = false;
   }
 
   function close() {
     closeOverlays();
     root().hidden = true;
+    const host = $('manual-panel');
+    if (host) host.classList.remove('cm-open');
     if (standalone) {
       standalone = false;
       const callback = standaloneClose;
@@ -740,12 +937,11 @@ const CategoryUI = (() => {
       const chips = subs.length
         ? subs.map(sub => {
             const icon = (cat.subIcons && cat.subIcons[sub]) || cat.icon;
-            return `<span class="cm-chip" data-cm-subedit="${esc(cat.name)}|${esc(sub)}" title="点击更换图标"><i aria-hidden="true" class="fa-solid fa-${icon}"></i><span>${esc(sub)}</span><button aria-label="删除子类 ${esc(sub)}" data-cm-cat="${esc(cat.name)}" data-cm-delsub="${esc(sub)}" type="button"><i aria-hidden="true" class="fa-solid fa-xmark"></i></button></span>`;
+            return `<span class="cm-chip" data-cm-subedit="${esc(cat.name)}|${esc(sub)}" data-sort-sub="${esc(sub)}" title="点击换图标，长按拖动排序"><i aria-hidden="true" class="fa-solid fa-${icon}"></i><span>${esc(sub)}</span><button aria-label="删除子类 ${esc(sub)}" data-cm-cat="${esc(cat.name)}" data-cm-delsub="${esc(sub)}" type="button"><i aria-hidden="true" class="fa-solid fa-xmark"></i></button></span>`;
           }).join('')
         : '<span class="cm-chip-empty">还没有子类</span>';
       return `<div class="cm-group${open ? '' : ' collapsed'}" data-cm-group="${esc(cat.name)}">
         <div class="cm-row" data-cm-toggle="${esc(cat.name)}" data-sort-key="${esc(cat.name)}" role="button" tabindex="0" aria-expanded="${open}">
-          <span class="cm-grip" aria-hidden="true" title="长按拖动排序"><i class="fa-solid fa-grip-vertical"></i></span>
           <span class="cm-dot ${type}"><i aria-hidden="true" class="fa-solid fa-${cat.icon}"></i></span>
           <span class="cm-name">${esc(cat.name)}</span>
           <span class="cm-count">${subs.length} 个子类</span>
@@ -761,6 +957,28 @@ const CategoryUI = (() => {
         </div>
       </div>`;
     }).join('');
+    box.querySelectorAll('.cm-chips').forEach(chipsBox => {
+      const catName = chipsBox.closest('.cm-group')?.dataset.cmGroup || '';
+      if (!catName) return;
+      SortDrag.attach(chipsBox, {
+        itemSelector: '.cm-chip',
+        keyOf: el => el.dataset.sortSub || '',
+        ignoreSelector: '[data-cm-delsub],button',
+        axis: 'grid',
+        holdMs: 260,
+        flipMs: 200,
+        hint: '长按拖动调整子类顺序，松手保存',
+        onReorder: keys => {
+          if (CategoryTree.reorderSubs(type, catName, keys).ok) {
+            render();
+            refreshManual();
+            toast('已保存子类排序');
+          } else {
+            render();
+          }
+        }
+      });
+    });
   }
 
   function closeOverlays() {
@@ -794,7 +1012,8 @@ const CategoryUI = (() => {
         <button class="cm-menu-item cancel" data-cm-act="cancel" type="button">取消</button>
       </div>`;
     root().appendChild(wrap);
-    wrap.querySelector('.cm-scrim').onclick = closeMenu;
+    window.QizhangModal?.enter(wrap.querySelector('.cm-menu,.cm-dialog'), { shade: wrap.querySelector('.cm-scrim') });
+    wrap.querySelector('.cm-scrim').onclick = () => closeMenu();
     wrap.querySelectorAll('[data-cm-act]').forEach(button => {
       button.onclick = () => {
         const action = button.dataset.cmAct;
@@ -815,10 +1034,16 @@ const CategoryUI = (() => {
     });
   }
 
-  function closeMenu() {
+  function closeMenu(animate = true) {
     const modal = $('cm-modal');
-    if (modal) modal.remove();
     menu = null;
+    if (!modal || modal._closing) return;
+    modal._closing = true;
+    const card = modal.querySelector('.cm-menu,.cm-dialog');
+    const scrim = modal.querySelector('.cm-scrim');
+    const remove = () => { window.QizhangModal?.clear(card); if (modal.parentNode) modal.remove(); };
+    if (animate !== false && window.QizhangModal && card) window.QizhangModal.exit(card, remove, { shade: scrim });
+    else remove();
   }
 
   // 删除确认框（插件同款居中弹窗）
@@ -838,7 +1063,8 @@ const CategoryUI = (() => {
         </div>
       </div>`;
     root().appendChild(wrap);
-    wrap.querySelector('.cm-scrim').onclick = closeMenu;
+    window.QizhangModal?.enter(wrap.querySelector('.cm-menu,.cm-dialog'), { shade: wrap.querySelector('.cm-scrim') });
+    wrap.querySelector('.cm-scrim').onclick = () => closeMenu();
     wrap.querySelector('.cm-dialog').querySelectorAll('[data-cm-confirm]').forEach(button => {
       button.onclick = () => {
         if (button.dataset.cmConfirm === 'delete') {
@@ -1051,14 +1277,20 @@ const CategoryUI = (() => {
       const button = input.parentElement.querySelector('[data-cm-addsub]');
       if (button) button.click();
     });
-    CategorySort.attach($('cm-list'), '.cm-row[data-sort-key]',
-      () => CategoryTree.list(type).map(c => c.name),
-      names => { if (CategoryTree.reorder(type, names).ok) { render(); refreshManual(); toast('已保存排序'); } });
+    SortDrag.attach($('cm-list'), {
+      itemSelector: '.cm-group',
+      keyOf: el => el.querySelector('.cm-row[data-sort-key]')?.dataset.sortKey || '',
+      ignoreSelector: '.cm-chip,.cm-more,.cm-addsub,input,button',
+      zoomTarget: '#cm-list',
+      ghostRoot: '#manual',
+      hint: '拖动调整分类顺序，松手保存',
+      onReorder: names => { if (CategoryTree.reorder(type, names).ok) { render(); refreshManual(); toast('已保存排序'); } }
+    });
   }
 
   bind();
 
-  return { open, close, render, isOpen: () => root() && !root().hidden };
+  return { open, close, render, closeMenu, isOpen: () => root() && !root().hidden };
 })();
 
 function openCategoryManager(type) {

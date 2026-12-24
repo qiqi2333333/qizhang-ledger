@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 与「问题诊断」系统 dialog_enter 一致：中心 0.9→1 缩放 220ms + 150ms 淡入 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:shareInterpolator="false">
+    <scale
+        android:interpolator="@android:interpolator/decelerate_quint"
+        android:duration="220"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:fromXScale="0.9"
+        android:toXScale="1.0"
+        android:fromYScale="0.9"
+        android:toYScale="1.0" />
+    <alpha
+        android:interpolator="@android:interpolator/decelerate_cubic"
+        android:duration="150"
+        android:fromAlpha="0.0"
+        android:toAlpha="1.0" />
+</set>

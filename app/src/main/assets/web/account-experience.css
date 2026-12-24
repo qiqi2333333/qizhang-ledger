@@ -92,3 +92,13 @@
 .no-flex-gap .reference-primary>*+*{margin-left:7px}
 .no-flex-gap #assets .header-actions>*+*{margin-left:7px}
 .preference-controls button,.account-detail-toolbar>button,.account-detail-toolbar [data-account-filter]{min-height:48px}
+
+/* 账户备注（卡号、尾号等）：灰色小号字，完整换行显示，不截断。 */
+.reference-account-row{align-items:center}
+.reference-account-row .account-identity small.account-note{
+  display:block;margin-top:3px;font-size:11px;line-height:1.5;font-weight:400;
+  color:var(--muted,#7b8494);letter-spacing:.01em;
+  white-space:normal;overflow:visible;text-overflow:clip;
+  overflow-wrap:anywhere;word-break:break-word;
+}
+:root[data-theme="dark"] .reference-account-row .account-identity small.account-note{color:var(--muted,#98A2B5)}

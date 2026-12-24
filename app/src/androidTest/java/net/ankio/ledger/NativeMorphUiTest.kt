@@ -43,7 +43,7 @@ class NativeMorphUiTest {
             assertEquals("The close endpoint must not restore opaque content during teardown",0f,removedAlpha,.01f)
         }
     }
-    @Test fun aboutAndPrivacyShareFluidOriginAndFixedCloseWhileBodyScrolls() {
+    @Test fun aboutUsesFluidOriginAndPrivacyOpensCenteredDialog() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val web=WebUiProbe(scenario);web.ready()
             scenario.onActivity { activity ->
@@ -68,24 +68,37 @@ class NativeMorphUiTest {
                     activity.modelPage!!.dismiss()
                     assertEquals("Interrupted close keeps the presented opacity",alpha,page.alpha,.03f)
                 } else activity.modelPage!!.dismiss()
-                // A new request during exit must remove the old stage before opening.
-                LedgerWebBridge(activity).privacyFrom(bounds(activity))
             }
-            waitFor(scenario) { it.window.decorView.findViewWithTag<View>("privacy-page")?.height?.let { height -> height>0 }==true }
-            SystemClock.sleep(500)
+            waitFor(scenario) { it.modelPage==null }
+            // 隐私与许可改为居中弹窗：关闭按钮固定在滚动区外，不随正文滚动。
+            scenario.onActivity { it.privacy() }
+            waitFor(scenario) {
+                val sheet=it.privacyDialog
+                sheet?.dialog?.isShowing==true && sheet.dialog.window?.decorView?.let { decor -> decor.width>0 && decor.height>0 }==true
+            }
             scenario.onActivity { activity ->
-                assertNull(activity.window.decorView.findViewWithTag<View>("about-page"))
-                val page=activity.window.decorView.findViewWithTag<View>("privacy-page")!!
-                val close=children(page).filterIsInstance<Button>().single { it.text.toString()=="关闭" }
-                val initialY=IntArray(2).also(close::getLocationOnScreen)[1]
-                val body=children(page).filterIsInstance<ScrollView>().single()
-                body.scrollTo(0,body.getChildAt(0).height)
-                assertTrue("Privacy body can scroll",body.scrollY>0)
-                assertEquals("Close stays outside the scrolling body",initialY,IntArray(2).also(close::getLocationOnScreen)[1])
+                assertNull(activity.modelPage)
+                val sheet=activity.privacyDialog!!
+                val buttons=children(sheet.dialog.window!!.decorView).filterIsInstance<Button>()
+                buttons.single { it.text.toString()=="查看完整说明" }.performClick()
+            }
+            SystemClock.sleep(150)
+            var closeY=-1
+            scenario.onActivity { activity ->
+                val decor=activity.privacyDialog!!.dialog.window!!.decorView
+                val close=children(decor).filterIsInstance<Button>().single { it.text.toString()=="关闭" }
+                val scrolls=children(decor).filterIsInstance<ScrollView>()
+                assertTrue("Privacy dialog body is scrollable",scrolls.isNotEmpty())
+                assertFalse("Close stays outside the scrolling body",children(close).any { it is ScrollView } ||
+                    generateSequence(close.parent as? View) { it.parent as? View }.any { it is ScrollView })
+                val initial=IntArray(2).also(close::getLocationOnScreen)[1];closeY=initial
+                scrolls.forEach { body -> body.scrollTo(0,body.getChildAt(0).height) }
+                assertTrue("Expanded privacy body can scroll",scrolls.any { it.scrollY>0 })
+                assertEquals("Close stays fixed while body scrolls",initial,IntArray(2).also(close::getLocationOnScreen)[1])
                 assertTrue("Close stays visible",close.isShown)
             }
-            scenario.onActivity { it.onBackPressed() }
-            waitFor(scenario) { it.modelPage==null }
+            scenario.onActivity { it.privacyDialog!!.dialog.onBackPressed() }
+            waitFor(scenario) { it.privacyDialog==null && it.modelPage==null }
             scenario.onActivity { assertFalse(it.isFinishing) }
         }
     }
@@ -104,6 +117,7 @@ class NativeMorphUiTest {
                     JSONObject(valid.toString()).put("viewportWidth",0).toString()
                 ).forEach { input -> bridge.aboutFrom(input);bridge.privacyFrom(input) }
                 assertNull(activity.modelPage)
+                assertNull(activity.privacyDialog)
                 bridge.aboutFrom(valid.toString())
                 assertNotNull(activity.modelPage)
                 activity.modelPage!!.dismiss(false)

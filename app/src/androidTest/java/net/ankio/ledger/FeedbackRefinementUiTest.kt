@@ -86,11 +86,11 @@ class FeedbackRefinementUiTest {
             val until=SystemClock.elapsedRealtime()+5000
             var visible=false
             while(!visible&&SystemClock.elapsedRealtime()<until) {
-                scenario.onActivity {a -> visible=a.pageHost.findViewWithTag<android.view.View>("privacy-page")?.let {it.isShown&&it.alpha>=.999f&&!it.clipToOutline}==true}
+                scenario.onActivity {a -> visible=a.privacyDialog?.dialog?.isShowing==true&&a.privacyDialog?.dialog?.window?.decorView?.let{it.height>0&&it.width>0}==true}
                 SystemClock.sleep(50)
             }
-            check(visible){"Privacy page did not finish opening"}
-            val heading=inst.uiAutomation.rootInActiveWindow.findAccessibilityNodeInfosByText("数据与隐私").firstOrNull()
+            check(visible){"Privacy dialog did not finish opening"}
+            val heading=inst.uiAutomation.rootInActiveWindow.findAccessibilityNodeInfosByText("隐私与许可").firstOrNull()
             check(heading!=null){"Privacy heading must be exposed"}
             val bounds=android.graphics.Rect();heading.getBoundsInScreen(bounds)
             inst.uiAutomation.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}").close()

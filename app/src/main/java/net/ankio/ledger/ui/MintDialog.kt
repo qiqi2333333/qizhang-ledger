@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -38,8 +39,12 @@ class MintDialog(val context: Context, title: String, subtitle: String = "") {
     private var keyboardInset = 0
     private val root = object : LinearLayout(context) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            if(embedded!=null) {
+                super.onMeasure(widthMeasureSpec,heightMeasureSpec)
+                return
+            }
             val screen = resources.displayMetrics.heightPixels
-            val available = if(embedded!=null) minOf((screen*.92f).toInt(),MeasureSpec.getSize(heightMeasureSpec)) else minOf((screen*.88f).toInt(),screen-keyboardInset-dp(64)).coerceAtLeast(dp(140))
+            val available = minOf((screen*.88f).toInt(),screen-keyboardInset-dp(64)).coerceAtLeast(dp(140))
             super.onMeasure(widthMeasureSpec,MeasureSpec.makeMeasureSpec(minOf(MeasureSpec.getSize(heightMeasureSpec),available),MeasureSpec.AT_MOST))
         }
     }.apply {
@@ -64,8 +69,15 @@ class MintDialog(val context: Context, title: String, subtitle: String = "") {
         dialog.setContentView(root)
         dialog.window?.apply {
             setBackgroundDrawableResource(android.R.color.transparent)
+            setWindowAnimations(net.ankio.ledger.R.style.MintDialogWindowAnimation)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setDimAmount(if(dark) .55f else .35f)
+            setDimAmount(if(dark) .54f else .38f)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                val lp = attributes
+                lp.blurBehindRadius = dp(18)
+                attributes = lp
+            }
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
     }
@@ -83,8 +95,7 @@ class MintDialog(val context: Context, title: String, subtitle: String = "") {
     fun showEmbedded(activity:MainActivity,origin:RectF?,originRadius:Float?=null,pageTag:String="embedded-panel-page") {
         (root.parent as? android.view.ViewGroup)?.removeView(root)
         root.tag=pageTag
-        root.addView(View(context).apply { background=shape(handleColor,2);importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO },0,LinearLayout.LayoutParams(dp(30),dp(4)).apply { gravity=Gravity.CENTER_HORIZONTAL;bottomMargin=dp(8) })
-        (root.background as GradientDrawable).cornerRadii=floatArrayOf(dp(30).toFloat(),dp(30).toFloat(),dp(30).toFloat(),dp(30).toFloat(),0f,0f,0f,0f)
+        (root.background as GradientDrawable).cornerRadii=floatArrayOf(0f,0f,0f,0f,0f,0f,0f,0f)
         root.setOnApplyWindowInsetsListener(null)
         embedded=EmbeddedModelPage(activity,root,origin,originRadius) { embedded=null;embeddedDismiss?.invoke() }
         activity.modelPage=embedded
@@ -122,14 +133,19 @@ class MintDialog(val context: Context, title: String, subtitle: String = "") {
         setOnClickListener { click() }
     }
     fun show() {
+        dialog.setOnDismissListener {
+            val callback = embeddedDismiss
+            embeddedDismiss = null
+            callback?.invoke()
+        }
         dialog.show()
         dialog.window?.apply {
-            setGravity(Gravity.BOTTOM)
-            val width = minOf(context.resources.displayMetrics.widthPixels - dp(16),dp(480))
+            setGravity(Gravity.CENTER)
+            val width = minOf(context.resources.displayMetrics.widthPixels - dp(24),dp(420))
             setLayout(width,WindowManager.LayoutParams.WRAP_CONTENT)
-            attributes = attributes.apply { y=dp(8) }
+            attributes = attributes.apply { y=0 }
             decorView.post {
-                val max = (context.resources.displayMetrics.heightPixels*.88f).toInt()
+                val max = (context.resources.displayMetrics.heightPixels*.86f).toInt()
                 if (decorView.height > max) setLayout(width,max)
             }
         }

@@ -193,11 +193,11 @@ html,body{height:100%;overscroll-behavior:none}body.native-app{background:var(--
 #sheet.capture-viewer{padding:0;overflow:hidden}
 /* The modal backdrop supplies depth throughout the surface morph. */
 #sheet,.fluid-surface{box-shadow:none}
-#sheet::backdrop,#wheel-sheet::backdrop{background:#23394c55;backdrop-filter:none;opacity:1;transition:opacity calc(420ms * var(--motion-scale, 1)) cubic-bezier(.2,.8,.2,1)}
-#sheet.sheet-closing::backdrop{opacity:0;transition-duration:calc(280ms * var(--motion-scale, 1))}
+#sheet::backdrop,#wheel-sheet::backdrop{background:#23394c55;backdrop-filter:none;opacity:1;transition:none}
+#sheet.sheet-closing::backdrop,#wheel-sheet.sheet-closing::backdrop{opacity:0;transition:opacity calc(180ms * var(--motion-scale, 1)) ease}
 #sheet.fluid-pending{visibility:hidden}
-#sheet.fluid-pending::backdrop{opacity:0;transition:none}
-@media(prefers-reduced-motion:reduce){#sheet::backdrop{transition:none}}
+#sheet.fluid-pending::backdrop{opacity:1;transition:none}
+@media(prefers-reduced-motion:reduce){#sheet::backdrop,#wheel-sheet::backdrop{transition:none}}
 .fluid-surface{position:fixed;pointer-events:none;background:#f9fbfd;z-index:-1}
 .fluid-active{isolation:isolate;will-change:clip-path}
 /* Compact capsules keep their visual size while accepting a full touch target. */
@@ -251,3 +251,8 @@ input[inputmode="decimal"]:focus,.entry-number input:focus{outline:none;box-shad
 #sheet:not(.bill-receipt-screen)::backdrop,#wheel-sheet::backdrop{background:rgba(27,31,43,.25);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
 #sheet:not(.bill-receipt-screen) .report-footer{background:rgba(249,247,246,.8)}
 @media(prefers-reduced-transparency:reduce){#sheet:not(.bill-receipt-screen):not(.capture-viewer),#wheel-sheet{background:#f9fafc;backdrop-filter:none;-webkit-backdrop-filter:none}}
+
+/* 禁止非输入区域文本被选中或长按弹出系统菜单；输入框保留正常编辑与选区。 */
+html,body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+img{-webkit-user-drag:none}

@@ -44,7 +44,7 @@ sealed class IngestResult {
 
 data class DeletedRecord(val id:Long,val expiresAt:Long)
 
-class LedgerStore(context: Context, private val name: String = "ledger.db", private val screenshots: ScreenshotStore = ScreenshotStore.get(context)) : SQLiteOpenHelper(context, name, null, 16) {
+class LedgerStore(context: Context, private val name: String = "ledger.db", private val screenshots: ScreenshotStore = ScreenshotStore.get(context)) : SQLiteOpenHelper(context, name, null, 17) {
     internal val reimbursementContext: Context = context.applicationContext
     internal val reimbursementDirectory = java.io.File(context.filesDir, "reimbursement-originals/" + UUID.nameUUIDFromBytes(name.toByteArray()).toString())
     private val changes = ChangeLog(context, name)
@@ -82,6 +82,7 @@ class LedgerStore(context: Context, private val name: String = "ledger.db", priv
         db.execSQL("CREATE INDEX records_received ON records(received_at)")
         db.execSQL("CREATE TABLE capture_events (event_key TEXT PRIMARY KEY NOT NULL, received_at INTEGER NOT NULL)")
         createAccountsAndCategories(db)
+        createAccountOrder(db)
         createCaptureImages(db)
         createMerchantIcons(db)
         createRefunds(db)
@@ -95,9 +96,11 @@ class LedgerStore(context: Context, private val name: String = "ledger.db", priv
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if(oldVersion<13)upgradeLegacy(db,oldVersion,13)
-        check(oldVersion in 1..15 && newVersion==16) { "Unsupported database migration $oldVersion → $newVersion" }
+        check(oldVersion in 1..16 && newVersion==17) { "Unsupported database migration $oldVersion → $newVersion" }
         val accountColumns=db.rawQuery("PRAGMA table_info(accounts)",null).use { c->buildSet { while(c.moveToNext())add(c.getString(1)) } }
         if("icon" !in accountColumns)db.execSQL("ALTER TABLE accounts ADD COLUMN icon TEXT NOT NULL DEFAULT ''")
+        if("card_type" !in accountColumns)db.execSQL("ALTER TABLE accounts ADD COLUMN card_type TEXT NOT NULL DEFAULT ''")
+        createAccountOrder(db)
         AccountPostings.create(db)
         AccountTransfers.createSchema(db)
         RecurringBills.createSchema(db)
@@ -308,10 +311,14 @@ class LedgerStore(context: Context, private val name: String = "ledger.db", priv
             id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL UNIQUE,
             name TEXT NOT NULL, description TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount >= 0),
             kind TEXT NOT NULL, type TEXT NOT NULL CHECK(type IN ('ASSET', 'LIABILITY')),
-            icon TEXT NOT NULL DEFAULT '')""")
+            icon TEXT NOT NULL DEFAULT '', card_type TEXT NOT NULL DEFAULT '')""")
         db.execSQL("""CREATE TABLE custom_categories (
             name TEXT NOT NULL, direction TEXT NOT NULL CHECK(direction IN ('EXPENSE', 'INCOME')),
             PRIMARY KEY(direction, name))""")
+    }
+
+    private fun createAccountOrder(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS account_order (uid TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL)")
     }
 
     fun hasCaptureEvent(key:String):Boolean=readableDatabase.rawQuery("SELECT 1 FROM capture_events WHERE event_key=?",arrayOf(key)).use { it.moveToFirst() }
@@ -1456,8 +1463,36 @@ class LedgerStore(context: Context, private val name: String = "ledger.db", priv
 
     companion object { const val UNDO_WINDOW_MS=6_000L }
 
-    fun accounts(): List<LedgerAccount> = readableDatabase.query("accounts", null, null, null,
-        null, null, "id ASC").use { cursor -> buildList { while (cursor.moveToNext()) add(readAccount(cursor)) } }
+    fun accounts(): List<LedgerAccount> {
+        val order = readableDatabase.rawQuery("SELECT uid FROM account_order ORDER BY position ASC", null).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
+        val all = readableDatabase.query("accounts", null, null, null, null, null, "id ASC").use { cursor ->
+            buildList { while (cursor.moveToNext()) add(readAccount(cursor)) }
+        }
+        if (order.isEmpty()) return all
+        val rank = order.withIndex().associate { it.value to it.index }
+        return all.sortedWith(compareBy({ rank[it.uid] ?: Int.MAX_VALUE }, { it.id }))
+    }
+
+    @Synchronized
+    fun reorderAccounts(uids: List<String>) {
+        val existing = accounts().map { it.uid }
+        require(uids.size == existing.size && uids.toSet() == existing.toSet()) { "账户列表已变化，请刷新后重试" }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("account_order", null, null)
+            uids.forEachIndexed { index, uid ->
+                db.insertOrThrow("account_order", null, ContentValues().apply {
+                    put("uid", uid); put("position", index)
+                })
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
 
     fun getAccount(id: Long): LedgerAccount? = readableDatabase.query("accounts", null, "id = ?",
         arrayOf(id.toString()), null, null, null).use { if (it.moveToFirst()) readAccount(it) else null }
@@ -1493,6 +1528,7 @@ class LedgerStore(context: Context, private val name: String = "ledger.db", priv
                 AccountTransfers.requireNoHistory(db,account.uid)
                 db.update("records",ContentValues().apply { putNull("account_uid");put("account_effect",0) },"account_uid=?",arrayOf(account.uid))
                 AccountPostings.clearDeletedAccount(db,account.uid)
+                db.delete("account_order","uid=?",arrayOf(account.uid))
                 db.delete("accounts","id=?",arrayOf(id.toString()))
             }
             db.setTransactionSuccessful()
@@ -1600,7 +1636,7 @@ class LedgerStore(context: Context, private val name: String = "ledger.db", priv
         put("uid", account.uid); put("name", account.name); put("description", account.description)
         put("amount", maxOf(0,account.amountCents));put("balance_adjustment",minOf(0,account.amountCents)); put("kind", account.kind); put("type", account.type.name)
         put("included_in_assets",if(account.includedInAssets)1 else 0)
-        put("icon",account.icon)
+        put("icon",account.icon); put("card_type",account.cardType)
     }
 
     private fun categoryValues(category: CustomCategory) = ContentValues().apply {
@@ -1616,7 +1652,8 @@ class LedgerStore(context: Context, private val name: String = "ledger.db", priv
         kind = cursor.getString(cursor.getColumnIndexOrThrow("kind")),
         type = AccountType.valueOf(cursor.getString(cursor.getColumnIndexOrThrow("type"))),
         includedInAssets = cursor.getInt(cursor.getColumnIndexOrThrow("included_in_assets"))==1,
-        icon = cursor.getColumnIndex("icon").let { if(it>=0) cursor.getString(it).orEmpty() else "" })
+        icon = cursor.getColumnIndex("icon").let { if(it>=0) cursor.getString(it).orEmpty() else "" },
+        cardType = cursor.getColumnIndex("card_type").let { if(it>=0) cursor.getString(it).orEmpty() else "" })
 
     private fun query(where: String?, args: Array<String>?): List<LedgerRecord> = readableDatabase.query(
         "records", null, "NOT EXISTS(SELECT 1 FROM record_deletions d WHERE d.record_id=records.id)"+(where?.let { " AND ($it)" }?:""), args, null, null, "occurred_at DESC, id DESC").use { cursor ->

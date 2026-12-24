@@ -45,11 +45,12 @@ class BundledRecognitionUiTest {
             scenario.onActivity { activity ->
                 assertFalse(net.ankio.ledger.ui.LedgerWebBridge::class.java.methods.any { it.name.startsWith("configureModel") })
                 activity.privacy()
-                val page=activity.window.decorView.findViewWithTag<View>("privacy-page")!!
-                val text=texts(page)
+                val sheet=activity.privacyDialog!!
+                assertTrue(sheet.dialog.isShowing)
+                val text=texts(sheet.dialog.window!!.decorView)
                 assertTrue(text.contains("截图不上传"))
                 assertFalse(Regex("OCR|API Key|远端|云端",RegexOption.IGNORE_CASE).containsMatchIn(text))
-                activity.modelPage!!.dismiss(false)
+                sheet.dismiss()
                 activity.showAbout()
                 val about=texts(activity.window.decorView.findViewWithTag<View>("about-page")!!)
                 assertFalse(Regex("OCR|API Key|远端|云端",RegexOption.IGNORE_CASE).containsMatchIn(about))

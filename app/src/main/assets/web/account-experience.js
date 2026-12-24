@@ -6,8 +6,7 @@ const AccountExperience=(()=>{
  const find=uid=>accounts.find(a=>a.uid===uid);
  const symbol=a=>`<span class="account-app-symbol">${accountSymbol(a||{kind:'custom'})}</span>`;
  const fmt=cents=>assetsHidden?'****':cents<0?signedMoney(Math.abs(cents)):'¥ '+money(cents);
- const preferred=a=>!!(a.isDefault||a.isWechatDefault||a.isAlipayDefault);
- const orderedAccounts=()=>[...accounts].sort((a,b)=>Number(preferred(b))-Number(preferred(a)));
+ const orderedAccounts=()=>[...accounts];
 
  function assets(){
   const pref=window.QizhangPrefs||{},masked=!!pref.maskAssets,hideZero=!!pref.hideZero,mask=value=>masked?'****':value;
@@ -21,8 +20,27 @@ const AccountExperience=(()=>{
   $('account-preferences').querySelectorAll('[data-preference]').forEach(b=>b.onclick=()=>choosePreference(b.dataset.preference));
   const listedAccounts=orderedAccounts().filter(a=>!hideZero||a.amountCents!==0);
   const emptyAccounts=hideZero&&accounts.length?'<div class="empty-state">零余额账户已隐藏<br>可在「我的 → 显示与偏好」中关闭</div>':'<div class="empty-state">还没有账户<br>添加常用账户，让收支各有所属</div>';
-  $('accounts').innerHTML=listedAccounts.map(a=>`<button type="button" class="reference-account-row" data-account="${a.id}" aria-label="查看账户 ${escapeText(a.name)}">${symbol(a)}<span class="account-identity"><b>${escapeText(a.name)}</b>${accountDefaultRoles(a).length?`<small>${escapeText(accountDefaultRoles(a).join(' · '))}</small>`:a.type==='LIABILITY'?'<small>信用账户 · 负债</small>':a.includedInAssets===false?'<small>不计入总资产</small>':''}</span><strong>${mask(fmt(a.amountCents))}</strong>${icon('chevron-right')}</button>`).join('')||emptyAccounts;
-  $('accounts').querySelectorAll('[data-account]').forEach(b=>b.onclick=()=>open(Number(b.dataset.account)));
+  $('accounts').innerHTML=listedAccounts.map(a=>`<button type="button" class="reference-account-row" data-account="${a.id}" data-uid="${a.uid}" aria-label="查看账户 ${escapeText(a.name)}">${symbol(a)}<span class="account-identity"><b>${escapeText(a.name)}</b>${accountRowMeta(a)}${accountRemark(a)}</span><strong>${mask(fmt(a.amountCents))}</strong>${icon('chevron-right')}</button>`).join('')||emptyAccounts;
+  $('accounts').querySelectorAll('[data-account]').forEach(b=>b.onclick=()=>{if(window.SortDrag&&SortDrag.justSorted())return;open(Number(b.dataset.account))});
+  if(typeof SortDrag!=='undefined'&&!$('accounts').dataset.sortBound){
+   $('accounts').dataset.sortBound='1';
+   SortDrag.attach($('accounts'),{
+    itemSelector:'.reference-account-row',
+    keyOf:el=>el.dataset.uid||'',
+    zoomTarget:'#accounts',
+    ghostRoot:'#assets',
+    hint:'拖动调整账户顺序，松手保存',
+    onReorder:uids=>{
+     try{
+      if(!native?.reorderAccounts)throw Error('请在 Android 应用中保存排序');
+      parse(native.reorderAccounts(JSON.stringify(uids)));
+      const rank=new Map(uids.map((uid,index)=>[uid,index]));
+      accounts.sort((a,b)=>(rank.get(a.uid)??9999)-(rank.get(b.uid)??9999));
+      assets();notify('已保存账户排序');
+     }catch(error){notify(error.message||'保存排序失败');assets()}
+    }
+   });
+  }
   $('hide-assets').setAttribute('aria-label',assetsHidden?'显示资产':'隐藏资产');$('hide-assets').setAttribute('aria-pressed',String(assetsHidden));$('hide-assets').innerHTML=icon(assetsHidden?'eye-slash':'eye');
   if(detail&&page==='account-detail')renderDetail(false);
  }
@@ -40,7 +58,20 @@ const AccountExperience=(()=>{
  }
  let libraryDraft=null;
  const libraryGroups=new Set(['ewallet']);
- const CHIP_DEFS=[['savings','储蓄卡'],['ewallet','电子钱包'],['cash','现金'],['lend','借出'],['credit','信用卡'],['borrow','借入']];
+ const CARD_TYPES=[['savings','储蓄卡'],['credit','信用卡'],['social','社保卡'],['fund','公积金卡']];
+ const cardTypeLabel=value=>CARD_TYPES.find(([id])=>id===value)?.[1]||'';
+ const accountKindLabel=a=>accountBank(a.kind)||a.kind==='bank'?(cardTypeLabel(a.cardType)||(a.type==='LIABILITY'?'信用卡':'储蓄卡')):({wechat:'微信账户',alipay:'支付宝账户',cash:'现金账户'}[a.kind]||(a.type==='LIABILITY'?'负债账户':'资产账户'));
+ const accountRowMeta=a=>{
+  const label=[...accountDefaultRoles(a),a.cardType?cardTypeLabel(a.cardType):''].filter(Boolean).join(' · ');
+  if(label)return `<small>${escapeText(label)}</small>`;
+  if(a.type==='LIABILITY')return '<small>信用账户 · 负债</small>';
+  return a.includedInAssets===false?'<small>不计入总资产</small>':'';
+ };
+ const accountRemark=a=>{
+  if(window.QizhangPrefs&&QizhangPrefs.showAccountNotes===false)return '';
+  const text=String(a.description||'').trim();
+  return text?`<small class="account-note">${escapeText(text)}</small>`:'';
+ };
  function libraryItems(){
   return [
    {id:'ewallet',title:'电子账户',search:false,items:[{kind:'wechat',label:'微信支付'},{kind:'alipay',label:'支付宝'},{kind:'unionpay',label:'云闪付'},{kind:'jdpay',label:'京东支付'},{kind:'meituan',label:'美团支付'},{kind:'douyin',label:'抖音支付'},{kind:'applepay',label:'Apple Pay'},{kind:'googlepay',label:'Google Pay'},{kind:'paypal',label:'PayPal'}]},
@@ -61,7 +92,7 @@ const AccountExperience=(()=>{
     ${groups.map(g=>{const open=libraryGroups.has(g.id);return `<div class="acct-lib-group${open?' open':''}" data-lib-group="${g.id}"><button type="button" class="acct-lib-card acct-group-head" data-lib-toggle="${g.id}" aria-expanded="${open}"><b>${g.title}</b><span class="acct-count">${g.items.length}</span><i class="fa-solid fa-chevron-${open?'up':'down'} acct-chev" aria-hidden="true"></i></button><div class="acct-group-list" data-lib-list="${g.id}"${open?'':' hidden'}>${g.search?'<label class="acct-bank-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input id="acct-bank-search" maxlength="20" placeholder="搜索银行名称" autocomplete="off" aria-label="搜索银行名称" type="search"/></label>':''}<div class="acct-group-rows" data-lib-rows="${g.id}">${g.items.map(libraryRow).join('')}</div></div></div>`}).join('')}
     <p class="acct-lib-hint">图形来自公开品牌素材；未收录的机构将显示通用图标。</p>
    </div>
-  </div>`);
+  </div>`,{page:true});
   $('sheet').classList.add('account-library-sheet');
   $('sheet-content').scrollTop=0;
   $('acct-lib-back').onclick=()=>{if(libraryDraft){const d=libraryDraft;libraryDraft=null;edit(0,{kind:d.pickKind,label:d.label||''},true,d)}else closeSheet()};
@@ -127,14 +158,14 @@ const AccountExperience=(()=>{
  }
  function formSnapshot(){
   const hidden=$('account-kind').value;
-  return {pickKind:hidden==='bank'?$('account-bank').value:hidden,label:'',type:$('account-type').value,name:$('account-name').value,description:$('account-description').value,amount:$('account-amount').value,included:$('account-included').value==='1',icon:editingIcon};
+  return {pickKind:hidden==='bank'?$('account-bank').value:hidden,label:'',type:$('account-type').value,cardType:$('account-card-type')?.value||'',name:$('account-name').value,description:$('account-description').value,amount:$('account-amount').value,included:$('account-included').value==='1',icon:editingIcon};
  }
  function edit(id=0,prefill=null,fromLibrary=false,draft=null){
   const existing=id?accounts.find(a=>a.id===id):null;
   if(!existing&&!draft&&!prefill)libraryDraft=null;
   let a=existing||{id:0,name:'',description:'',amountCents:0,type:'ASSET',kind:(prefill&&prefill.kind)||'custom',includedInAssets:true};
   if(!existing&&prefill){
-   a={...a,kind:prefill.kind||'custom',name:'',description:'',type:prefill.type||'ASSET',includedInAssets:true};
+   a={...a,kind:prefill.kind||'custom',name:'',description:'',type:prefill.type||'ASSET',includedInAssets:true,cardType:(draft&&draft.cardType)||''};
    if(draft){a.name=draft.name||'';a.description=draft.description||'';a.type=draft.type||'ASSET';a.includedInAssets=draft.included!==false}
    if(!a.name&&prefill.label&&prefill.kind!=='cash'&&prefill.kind!=='custom')a.name=prefill.label;
    if(!a.name&&prefill.kind==='cash')a.name='现金';
@@ -144,6 +175,7 @@ const AccountExperience=(()=>{
   const descInit=existing?existing.description:((draft&&draft.description)||'');
   const nameLimit=20;
   const bank=!!accountBank(a.kind)||a.kind==='bank';
+  const initialCard=bank?(a.cardType||(a.type==='LIABILITY'?'credit':'savings')):'';
   $('sheet').classList.remove('account-library-sheet','account-editor-sheet');
   showSheet(id?'修改资金账户':'新建资金账户',`<form id="account-form" class="reference-account-form plugin-account-form" novalidate>
    <div class="acct-nav"><button type="button" class="acct-icon-btn" id="acct-form-back" aria-label="返回"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button><b class="acct-nav-title">${id?'修改资金账户':'新建资金账户'}</b><button type="submit" class="acct-pill-btn" id="save-account">保存</button></div>
@@ -155,11 +187,12 @@ const AccountExperience=(()=>{
      <label class="account-field-row account-balance-field" for="account-amount"><span class="account-field-label">当前余额</span><input id="account-amount" aria-label="当前账户余额" inputmode="decimal" type="text" maxlength="15" value="${escapeText(String(amountInit))}" placeholder="0" aria-describedby="account-amount-error"/></label>
     </div>
     <input id="account-kind" type="hidden" value="${bank?'bank':escapeText(a.kind)}"/>
+    <input id="account-card-type" type="hidden" value="${escapeText(initialCard)}"/>
     <input id="account-included" type="hidden" value="${a.includedInAssets!==false?'1':'0'}"/>
     <div id="account-bank-field" class="account-bank-fields" hidden><select id="account-bank">${bankOptions.map(b=>`<option value="${escapeText(b.kind)}">${escapeText(b.label)}</option>`).join('')}<option value="bank">其他银行</option></select><select id="account-type"><option value="ASSET">储蓄卡</option><option value="LIABILITY">信用卡</option></select></div>
     <p id="account-name-error" role="alert" class="account-field-error" hidden></p>
     <p id="account-amount-error" role="alert" class="account-field-error" hidden></p>
-    <div class="account-section-label">账户类型</div>
+    <div class="account-section-label" id="account-type-label">账户类型</div>
     <div class="account-type-chips" id="account-type-chips" role="group" aria-label="账户类型"></div>
     <div class="account-section-label">图标</div>
     <div class="acct-icon-panel">
@@ -167,11 +200,12 @@ const AccountExperience=(()=>{
      <button type="button" class="acct-icon-row" id="acct-upload-icon"><span class="acct-badge well"><i class="fa-solid fa-plus" aria-hidden="true"></i></span><span class="acct-row-main"><b>上传本地图片</b><small>支持 PNG、JPG 与 SVG 矢量图</small></span><i class="fa-solid fa-chevron-right acct-chev" aria-hidden="true"></i></button>
     </div>
    </div>
-  </form>`);
+  </form>`,{page:true});
   $('sheet').classList.add('account-editor-sheet');
   $('sheet-content').scrollTop=0;
   const bankSel=bank?(a.kind==='bank'||accountBank(a.kind)?a.kind:'bank'):(bankOptions[0]?.kind||'bank');
   $('account-bank').value=bankSel;$('account-type').value=a.type==='LIABILITY'?'LIABILITY':'ASSET';
+  $('account-card-type').value=initialCard;
   function autoName(kind){if(kind==='bank')return accountBank($('account-bank').value)?.label||'银行卡';return ({wechat:'微信支付',alipay:'支付宝',unionpay:'云闪付',jdpay:'京东支付',meituan:'美团支付',douyin:'抖音支付',applepay:'Apple Pay',googlepay:'Google Pay',paypal:'PayPal',cash:'现金',mealcard:'饭卡',transit:'交通卡',stored:'储值卡',custom:'其他账户'}[kind]||'其他账户')}
   let lastName=autoName($('account-kind').value);
   function syncPreview(){
@@ -181,21 +215,19 @@ const AccountExperience=(()=>{
    if(nameEl)nameEl.textContent=$('account-name').value.trim()||'未命名账户';
   }
   function renderChips(){
-   const kind=$('account-kind').value,type=$('account-type').value,isBank=kind==='bank';
-   const isWallet=['wechat','alipay','unionpay','jdpay','meituan','douyin','applepay','googlepay','paypal','mealcard','transit','stored'].includes(kind);
-   const state={
-    savings:{enabled:isBank,on:isBank&&type==='ASSET'},
-    ewallet:{enabled:isWallet,on:isWallet},
-    cash:{enabled:kind==='cash'||kind==='custom',on:kind==='cash'||kind==='custom'},
-    lend:{enabled:false,on:false},
-    credit:{enabled:isBank,on:isBank&&type==='LIABILITY'},
-    borrow:{enabled:false,on:false}
-   };
-   const box=$('account-type-chips');if(!box)return;
-   box.innerHTML=CHIP_DEFS.map(([id,label])=>{const s=state[id];return `<button type="button" class="acct-chip${s.on?' on':''}" data-chip="${id}" aria-pressed="${s.on}"${s.enabled?'':' disabled'}>${label}</button>`}).join('');
+   const kind=$('account-kind').value,isBank=kind==='bank';
+   const box=$('account-type-chips'),label=$('account-type-label');
+   if(label)label.hidden=!isBank;
+   if(box)box.hidden=!isBank;
+   if(!box)return;
+   if(!isBank){box.innerHTML='';return;}
+   const active=$('account-card-type').value||($('account-type').value==='LIABILITY'?'credit':'savings');
+   box.innerHTML=CARD_TYPES.map(([id,text])=>`<button type="button" class="acct-chip${id===active?' on':''}" data-chip="${id}" aria-pressed="${id===active}">${text}</button>`).join('');
    box.querySelectorAll('.acct-chip').forEach(btn=>btn.onclick=()=>{
-    const id=btn.dataset.chip;if(id==='savings')$('account-type').value='ASSET';else if(id==='credit')$('account-type').value='LIABILITY';else return;
-    renderChips();
+    const id=btn.dataset.chip;
+    $('account-card-type').value=id;
+    $('account-type').value=id==='credit'?'LIABILITY':'ASSET';
+    renderChips();syncPreview();
    });
   }
   function updateKind(){
@@ -220,7 +252,7 @@ const AccountExperience=(()=>{
   $('account-name').onblur=validateName;$('account-name').oninput=()=>{updateNameCount();syncPreview();if(nameTooLong()||$('account-name').getAttribute('aria-invalid')==='true')validateName()};updateNameCount();syncPreview();
   $('account-amount').onblur=validate;
   $('account-form').onsubmit=e=>{e.preventDefault();if(!validateName()){$('account-name').focus();return}if(!validate()){$('account-amount').focus();return}try{
-   const kind=$('account-kind').value;parse(native.saveAccount(JSON.stringify({id:a.id,name:$('account-name').value,kind:kind==='bank'?$('account-bank').value:kind,type:kind==='bank'?$('account-type').value:id?a.type:'ASSET',amount:$('account-amount').value,description:$('account-description').value,includedInAssets:$('account-included').value==='1',icon:editingIcon||''})));
+   const kind=$('account-kind').value;parse(native.saveAccount(JSON.stringify({id:a.id,name:$('account-name').value,kind:kind==='bank'?$('account-bank').value:kind,type:kind==='bank'?$('account-type').value:id?a.type:'ASSET',cardType:kind==='bank'?$('account-card-type').value:'',amount:$('account-amount').value,description:$('account-description').value,includedInAssets:$('account-included').value==='1',icon:editingIcon||''})));
    libraryDraft=null;closeSheet();refresh();assets();if(id&&detail)renderDetail();notify('账户已保存');
   }catch(error){if(['账户名称已存在，请使用其他名称','账户名称最多 20 个字符'].includes(error.message)){nameError(error.message);$('account-name').focus()}else notify(error.message||'保存失败，内容已保留')}};
  }
@@ -232,7 +264,7 @@ const AccountExperience=(()=>{
   if(!detail)return;const a=find(detail.uid);if(!a){detail=null;go('assets');return}
   if(reload){if(!append)detail.offset=0;try{const result=parse(native.accountDetails(a.uid,detail.month,detail.filter,detail.offset));detail.rows=append?[...detail.rows,...result.rows]:result.rows;detail.hasMore=result.hasMore;detail.nextOffset=result.nextOffset;detail.expense=result.expenseCents;detail.income=result.incomeCents;detail.error=''}catch(error){detail.error=error.message}}
   $('account-detail').innerHTML=`<header class="account-detail-header"><button aria-label="返回我的资产" id="account-back">${icon('chevron-left')}<span>我的资产</span></button><h1>${escapeText(a.name)}</h1><button aria-label="账户操作" id="account-overflow">${icon('ellipsis')}</button></header>
-   <section class="account-detail-balance"><div class="account-detail-identity">${symbol(a)}<span class="account-detail-name"><b>${escapeText(a.name)}</b><span class="account-detail-tags">${[accountBank(a.kind)||a.kind==='bank'?(a.type==='LIABILITY'?'信用卡':'储蓄卡'):({wechat:'微信账户',alipay:'支付宝账户',cash:'现金账户'}[a.kind]||(a.type==='LIABILITY'?'负债账户':'资产账户')),...accountDefaultRoles(a),...(a.includedInAssets===false?['不计入总资产']:[])].map(label=>`<span>${escapeText(label)}</span>`).join('')}</span></span></div><div class="account-detail-actions"><button id="account-add-bill" class="reference-primary">+ 记一笔</button><button id="account-calibrate">校准余额</button></div><div class="account-balance-line"><div><strong>${fmt(a.amountCents)}</strong><p>${a.type==='LIABILITY'?'当前账户待还金额':'当前账户可用余额'}</p></div></div><div class="account-month-totals"><div>本月支出<b>¥ ${money(detail.expense)}</b></div><div>本月收入<b>¥ ${money(detail.income)}</b></div></div></section>
+   <section class="account-detail-balance"><div class="account-detail-identity">${symbol(a)}<span class="account-detail-name"><b>${escapeText(a.name)}</b><span class="account-detail-tags">${[accountKindLabel(a),...accountDefaultRoles(a),...(a.includedInAssets===false?['不计入总资产']:[])].map(label=>`<span>${escapeText(label)}</span>`).join('')}</span></span></div><div class="account-detail-actions"><button id="account-add-bill" class="reference-primary">+ 记一笔</button><button id="account-calibrate">校准余额</button></div><div class="account-balance-line"><div><strong>${fmt(a.amountCents)}</strong><p>${a.type==='LIABILITY'?'当前账户待还金额':'当前账户可用余额'}</p></div></div><div class="account-month-totals"><div>本月支出<b>¥ ${money(detail.expense)}</b></div><div>本月收入<b>¥ ${money(detail.income)}</b></div></div></section>
    <div class="account-detail-toolbar"><button id="account-month">${detail.month.replace('-','年')}月 ${icon('chevron-down')}</button><div role="group" aria-label="账户明细筛选">${[['all','全部'],['expense','支出'],['income','收入'],['transfer','转账']].map(([value,label])=>`<button data-account-filter="${value}" class="${detail.filter===value?'active':''}" aria-pressed="${detail.filter===value}">${label}</button>`).join('')}</div></div>
    <div id="account-detail-rows">${detail.error?`<p class="empty-state" role="alert">${escapeText(detail.error)}<button id="account-retry">重新加载</button></p>`:detailRows()}</div>${detail.hasMore?'<button class="load-more-records" id="account-more">加载更多</button>':''}
    <footer class="account-detail-footer"><button class="reference-primary" id="account-add-expense">${icon('pen')} 为此账户记一笔支出</button></footer>`;

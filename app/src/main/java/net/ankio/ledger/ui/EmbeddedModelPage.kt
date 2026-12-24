@@ -59,7 +59,7 @@ internal class EmbeddedModelPage(
         stage.setBackgroundColor(Color.TRANSPARENT)
         surface.tag="native-morph-surface"
         stage.addView(surface,FrameLayout.LayoutParams(1,1))
-        stage.addView(page,FrameLayout.LayoutParams(minOf(host.width,dp(560)),-2,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { topMargin=dp(24) })
+        stage.addView(page,FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT))
         page.isClickable=true
         page.visibility=View.INVISIBLE
         page.clipToOutline=true
@@ -136,8 +136,8 @@ internal class EmbeddedModelPage(
         animator?.cancel()
         val start=if(reverse && surface.visibility==View.GONE)RectF(page.left.toFloat(),page.top.toFloat(),page.right.toFloat(),page.bottom.toFloat()) else RectF(current)
         val end=if(reverse)source else RectF(page.left.toFloat(),page.top.toFloat(),page.right.toFloat(),page.bottom.toFloat())
-        val fromRadius=if(reverse && surface.visibility==View.GONE)dp(30).toFloat() else radius
-        val toRadius=if(reverse)originRadius?.coerceIn(0f,minOf(source.width(),source.height())/2f) ?: minOf(source.width(),source.height())/2f else dp(30).toFloat()
+        val fromRadius=if(reverse && surface.visibility==View.GONE) 0f else radius
+        val toRadius=if(reverse)originRadius?.coerceIn(0f,minOf(source.width(),source.height())/2f) ?: minOf(source.width(),source.height())/2f else 0f
         val startDim=dim
         val startAlpha=contentAlpha
         if(!ValueAnimator.areAnimatorsEnabled()) {

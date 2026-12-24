@@ -146,7 +146,8 @@ object LedgerBackup {
             account.validate()
             accountArray.put(JSONObject().put("uid", account.uid).put("name", account.name)
                 .put("description", account.description).put("amountCents", account.amountCents)
-                .put("kind", account.kind).put("type", account.type.name).put("includedInAssets",account.includedInAssets))
+                .put("kind", account.kind).put("type", account.type.name).put("includedInAssets",account.includedInAssets)
+                .put("cardType", account.cardType))
         }
         val custom = JSONObject()
         Direction.entries.forEach { direction ->
@@ -267,7 +268,8 @@ object LedgerBackup {
                 val account = LedgerAccount(uid = text("uid", 36), name = text("name", 40),
                     description = text("description", 80), amountCents = (amount as Number).toLong(),
                     kind = text("kind", 16), type = AccountType.valueOf(text("type", 16)),
-                    includedInAssets=if(version>=8 && obj.has("includedInAssets"))(obj.get("includedInAssets") as? Boolean ?: error("计入资产开关格式错误")) else true)
+                    includedInAssets=if(version>=8 && obj.has("includedInAssets"))(obj.get("includedInAssets") as? Boolean ?: error("计入资产开关格式错误")) else true,
+                    cardType=if(obj.has("cardType"))((obj.get("cardType") as? String) ?: error("银行卡类型格式错误")) else "")
                 account.validate()
                 require(accountUids.add(account.uid)) { "账户标识重复" }
                 account
