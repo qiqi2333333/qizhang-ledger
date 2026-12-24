@@ -96,7 +96,14 @@ class MintDialog(val context: Context, title: String, subtitle: String = "") {
         (root.parent as? android.view.ViewGroup)?.removeView(root)
         root.tag=pageTag
         (root.background as GradientDrawable).cornerRadii=floatArrayOf(0f,0f,0f,0f,0f,0f,0f,0f)
-        root.setOnApplyWindowInsetsListener(null)
+        // Activity is edge-to-edge: embedded full pages must clear status bar/cutout at top
+        // and navigation/gesture bar at bottom (IME bottom is handled by EmbeddedModelPage stage).
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            view.setPadding(0, dp(12) + safe.top, 0, safe.bottom)
+            insets
+        }
+        root.requestApplyInsets()
         embedded=EmbeddedModelPage(activity,root,origin,originRadius) { embedded=null;embeddedDismiss?.invoke() }
         activity.modelPage=embedded
         embedded!!.show()
