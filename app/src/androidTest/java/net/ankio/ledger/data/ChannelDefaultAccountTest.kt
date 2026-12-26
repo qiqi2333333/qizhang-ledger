@@ -133,7 +133,7 @@ class ChannelDefaultAccountTest {
             } finally { db.endTransaction() }
         }
         LedgerStore(context,name).use { upgraded ->
-            assertEquals(14,upgraded.readableDatabase.version)
+            assertEquals(17,upgraded.readableDatabase.version)
             assertEquals(beforeAccounts,upgraded.accounts());assertEquals(record,upgraded.get(record.id))
             assertEquals(beforeHistory,upgraded.captureHistory(record.id))
             assertEquals(selected.uid,upgraded.defaultAccount()!!.uid);assertTrue(upgraded.channelDefaultAccounts().isEmpty())
@@ -150,7 +150,7 @@ class ChannelDefaultAccountTest {
         source.setDefaultAccount(global.uid);source.setChannelDefaultAccount("wechat",bank.uid);source.setChannelDefaultAccount("alipay",global.uid)
         source.saveEdited(bill())
         val encoded=LedgerBackup.encode(source,ChannelSettings(context));val backup=decode(encoded)
-        assertEquals(8,JSONObject(encoded).getInt("version"));assertEquals(source.channelDefaultAccounts(),backup.channelDefaultAccounts)
+        assertEquals(9,JSONObject(encoded).getInt("version"));assertEquals(source.channelDefaultAccounts(),backup.channelDefaultAccounts)
         withStore { target,_,_ ->
             assertEquals(1,LedgerBackup.restore(target,backup));assertEquals(0,LedgerBackup.restore(target,backup))
             assertEquals(source.channelDefaultAccounts(),target.channelDefaultAccounts());assertEquals(global.uid,target.defaultAccount()!!.uid)
@@ -199,5 +199,69 @@ class ChannelDefaultAccountTest {
         }
         reject { LedgerBackup.restore(store,decode(JSONObject(json).put("channelDefaultAccounts","invalid").toString())) }
         assertEquals(record,store.get(record.id))
+    }
+
+    @Test fun walletInsufficiencyFallsBackToChosenBankCardOnlyForCoveredExpenses()=withStore { store,_,_ ->
+        val wechat=store.saveAccount(LedgerAccount(name="微信零钱",kind="wechat",amountCents=1000))
+        val alipay=store.saveAccount(LedgerAccount(name="支付宝余额",kind="alipay",amountCents=1000))
+        val card=store.saveAccount(LedgerAccount(name="招商储蓄卡",kind="bank_cmb",amountCents=10_000))
+        val smallCard=store.saveAccount(LedgerAccount(name="小额银行卡",kind="bank_icbc",amountCents=500))
+        store.setChannelDefaultAccount("wechat",wechat.uid);store.setChannelDefaultAccount("alipay",alipay.uid)
+        store.setChannelFallbackAccount("wechat",card.uid);store.setChannelFallbackAccount("alipay",smallCard.uid)
+        store.setFallbackEnabled(true);assertTrue(store.fallbackEnabled())
+        assertEquals(mapOf("wechat" to card.uid,"alipay" to smallCard.uid),store.channelFallbackAccounts())
+        val small=store.saveEdited(bill(amount=600,time=at))
+        assertEquals(wechat.uid,small.accountUid);assertEquals(400L,store.getAccount(wechat.id)!!.amountCents)
+        assertEquals(10_000L,store.getAccount(card.id)!!.amountCents)
+        val covered=store.saveEdited(bill(amount=2500,time=at+1000))
+        assertEquals(card.uid,covered.accountUid);assertEquals(400L,store.getAccount(wechat.id)!!.amountCents)
+        assertEquals(7500L,store.getAccount(card.id)!!.amountCents)
+        val uncovered=store.saveEdited(bill(PaymentApps.ALIPAY,amount=900,time=at+2000))
+        assertEquals(alipay.uid,uncovered.accountUid);assertEquals(100L,store.getAccount(alipay.id)!!.amountCents)
+        assertEquals(500L,store.getAccount(smallCard.id)!!.amountCents)
+        val incomeBase=bill(amount=5000,time=at+3000)
+        val income=store.saveEdited(incomeBase.copy(bill=incomeBase.bill.copy(direction=Direction.INCOME)))
+        assertEquals(wechat.uid,income.accountUid)
+        assertEquals(wechat.uid,store.saveEdited(bill(amount=5000,time=at+4000),wechat.uid,true).accountUid)
+        store.deleteAccount(card.id)
+        assertEquals(mapOf("alipay" to smallCard.uid),store.channelFallbackAccounts())
+        val afterDelete=store.saveEdited(bill(amount=9000,time=at+5000))
+        assertEquals(wechat.uid,afterDelete.accountUid)
+    }
+
+    @Test fun fallbackPreferenceRoundTripsWithBackupAndRejectsInvalidWrites()=withStore { store,context,_ ->
+        val wallet=store.saveAccount(LedgerAccount(name="微信零钱",kind="wechat",amountCents=1000))
+        val card=store.saveAccount(LedgerAccount(name="备份银行卡",kind="bank_ccb",amountCents=10_000))
+        store.setChannelDefaultAccount("wechat",wallet.uid)
+        store.setChannelFallbackAccount("wechat",card.uid)
+        store.setFallbackEnabled(true)
+        reject { store.setChannelFallbackAccount("unknown",card.uid) }
+        reject { store.setChannelFallbackAccount("alipay",UUID.randomUUID().toString()) }
+        assertEquals(mapOf("wechat" to card.uid),store.channelFallbackAccounts())
+        val backup=decode(LedgerBackup.encode(store,ChannelSettings(context)))
+        assertEquals(mapOf("wechat" to card.uid),backup.channelFallbackAccounts)
+        assertTrue(backup.fallbackEnabled)
+        withStore { target,_,_ ->
+            assertEquals(0,LedgerBackup.restore(target,backup))
+            assertEquals(mapOf("wechat" to card.uid),target.channelFallbackAccounts())
+            assertTrue(target.fallbackEnabled())
+            assertEquals(card.uid,target.saveEdited(bill(amount=2500)).accountUid)
+            assertEquals(1000L,target.getAccount(wallet.id)!!.amountCents)
+        }
+    }
+
+    @Test fun fallbackSwitchGatesAutomaticCardPosting()=withStore { store,_,_ ->
+        val wallet=store.saveAccount(LedgerAccount(name="微信零钱",kind="wechat",amountCents=1000))
+        val card=store.saveAccount(LedgerAccount(name="招商储蓄卡",kind="bank_cmb",amountCents=10_000))
+        store.setChannelDefaultAccount("wechat",wallet.uid)
+        store.setChannelFallbackAccount("wechat",card.uid)
+        assertFalse(store.fallbackEnabled())
+        assertEquals(wallet.uid,store.saveEdited(bill(amount=2500,time=at)).accountUid)
+        store.setFallbackEnabled(true)
+        assertEquals(card.uid,store.saveEdited(bill(amount=2500,time=at+1000)).accountUid)
+        store.setFallbackEnabled(false)
+        assertEquals(wallet.uid,store.saveEdited(bill(amount=2500,time=at+2000)).accountUid)
+        assertEquals(7500L,store.getAccount(card.id)!!.amountCents)
+        assertEquals(mapOf("wechat" to card.uid),store.channelFallbackAccounts())
     }
 }

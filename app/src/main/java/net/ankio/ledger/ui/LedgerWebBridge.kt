@@ -166,11 +166,13 @@ class LedgerWebBridge(private val activity: MainActivity) {
             val state = JSONObject()
                 .put("enabled", app.channels.enabled(channel))
                 .put("permitted", app.channels.permitted(channel))
+                .put("compat", app.channels.compatOcrEnabled())
             channels.put(channel.key, state)
         }
         val accounts = JSONArray()
         val defaultAccountUid=app.store.defaultAccount()?.uid
         val channelDefaults=app.store.channelDefaultAccounts()
+        val channelFallbacks=app.store.channelFallbackAccounts()
         app.store.accounts().forEach { account ->
             accounts.put(JSONObject().put("id", account.id).put("uid", account.uid)
                 .put("name", account.name).put("description", account.description)
@@ -179,7 +181,9 @@ class LedgerWebBridge(private val activity: MainActivity) {
                 .put("includedInAssets",account.includedInAssets)
                 .put("isDefault",defaultAccountUid==account.uid)
                 .put("isWechatDefault",channelDefaults["wechat"]==account.uid)
-                .put("isAlipayDefault",channelDefaults["alipay"]==account.uid))
+                .put("isAlipayDefault",channelDefaults["alipay"]==account.uid)
+                .put("isWechatFallback",channelFallbacks["wechat"]==account.uid)
+                .put("isAlipayFallback",channelFallbacks["alipay"]==account.uid))
         }
         val custom = JSONObject()
         val categories = app.store.customCategories()
@@ -558,6 +562,24 @@ class LedgerWebBridge(private val activity: MainActivity) {
     }catch(error:Exception){failure(error.message?:"默认账户设置失败").toString()}
 
     @JavascriptInterface
+    fun setFallbackAccount(channel:String,uid:String):String=try {
+        checkInput(uid.isEmpty()||uid.length==36,"账户标识无效")
+        synchronized(app.store) {
+            when(channel) {
+                "wechat","alipay"->app.store.setChannelFallbackAccount(channel,uid.takeIf { it.isNotEmpty() })
+                else->throw InvalidInput("支付渠道无效")
+            }
+        }
+        app.changed();JSONObject().put("ok",true).toString()
+    }catch(error:Exception){failure(error.message?:"改扣账户设置失败").toString()}
+
+    @JavascriptInterface
+    fun setFallbackEnabled(enabled:Boolean):String=try {
+        synchronized(app.store) { app.store.setFallbackEnabled(enabled) }
+        app.changed();JSONObject().put("ok",true).toString()
+    }catch(error:Exception){failure(error.message?:"功能开关保存失败").toString()}
+
+    @JavascriptInterface
     fun reorderAccounts(json: String): String = try {
         checkInput(json.length <= 20_000, "账户排序数据过大")
         val array = JSONArray(json)
@@ -659,6 +681,11 @@ class LedgerWebBridge(private val activity: MainActivity) {
     fun setChannel(key: String, enabled: Boolean) {
         if (ChannelSettings.Channel.entries.none { it.key == key }) return
         onMain { activity.changeChannel(key, enabled) }
+    }
+    @JavascriptInterface
+    fun setCompatOcr(enabled: Boolean) = onMain {
+        app.channels.setCompatOcr(enabled)
+        app.changed()
     }
     @JavascriptInterface
     fun configureWechatAuto()=onMain { activity.configureWechatAuto() }
@@ -836,6 +863,7 @@ class LedgerWebBridge(private val activity: MainActivity) {
             .put("theme", prefs.getString("theme", "system") ?: "system")
             .put("defaultPage", prefs.getString("defaultPage", "ledger") ?: "ledger")
             .put("statsType", prefs.getString("statsType", "balance") ?: "balance")
+            .put("fallbackEnabled", app.store.fallbackEnabled())
             .put("systemDark", activity.systemIsDark()).toString()
     } catch (_: Exception) { failure("偏好读取失败").toString() }
 

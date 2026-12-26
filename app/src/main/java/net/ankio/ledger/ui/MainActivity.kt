@@ -678,7 +678,16 @@ class MainActivity : Activity() {
         val recentRecord=recent.optLong("lastSuccessfulRecordId",0).takeIf { it>0 }?.let { ledger.store.get(it) }
         if(successfulAt>0 && recentRecord?.state==RecordState.POSTED)sheet.content.addView(sheet.text(
             "最近成功识别  ·  "+java.text.SimpleDateFormat("MM-dd HH:mm",java.util.Locale.ROOT).format(java.util.Date(successfulAt)),13,MintDialog.MUTED).apply { setPadding(0,sheet.dp(10),0,0) })
+        val compat=ledger.channels.compatOcrEnabled()
+        sheet.content.addView(sheet.text(
+            if(compat)"新版微信兼容已开启：主动摇一摇时，对已确认的账单窗口使用本机 OCR 识别，不上传。"
+            else "微信 8.0.55 及以上可能屏蔽无障碍文字；若提示「页面暂不可读」，可开启兼容模式，仅对主动摇一摇的账单窗口做本机 OCR。",
+            13,MintDialog.MUTED).apply { setPadding(0,sheet.dp(8),0,sheet.dp(10)) })
         sheet.action(if(running)"检查后台运行设置" else "检查识别与运行设置",true) { sheet.dismiss();showBackgroundSetup(false) }
+        sheet.action(if(compat)"关闭新版微信兼容" else "开启新版微信兼容") {
+            ledger.channels.setCompatOcr(!compat);ledger.changed();sheet.dismiss()
+            message(if(compat)"已关闭新版微信兼容" else "已开启新版微信兼容，请在账单页摇一摇")
+        }
         if(ledger.channels.permitted(ChannelSettings.Channel.OCR))sheet.action("关闭并撤销识别授权") { sheet.dismiss();revokeChannel("ocr") }
         sheet.show()
     }

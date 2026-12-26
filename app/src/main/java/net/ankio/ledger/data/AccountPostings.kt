@@ -26,14 +26,38 @@ internal object AccountPostings {
         db.execSQL("CREATE TABLE IF NOT EXISTS account_preferences(singleton INTEGER PRIMARY KEY CHECK(singleton=1),default_uid TEXT)")
         add("account_preferences","wechat_uid","TEXT")
         add("account_preferences","alipay_uid","TEXT")
+        add("account_preferences","wechat_fallback_uid","TEXT")
+        add("account_preferences","alipay_fallback_uid","TEXT")
+        add("account_preferences","fallback_enabled","INTEGER NOT NULL DEFAULT 0")
     }
 
     private val channelColumns=mapOf("wechat" to "wechat_uid","alipay" to "alipay_uid")
+    private val fallbackColumns=mapOf("wechat" to "wechat_fallback_uid","alipay" to "alipay_fallback_uid")
 
     fun channelDefaults(db:SQLiteDatabase):Map<String,String> = channelColumns.mapNotNull { (channel,column) ->
         db.rawQuery("SELECT a.uid FROM account_preferences p JOIN accounts a ON a.uid=p.$column WHERE p.singleton=1",null)
             .use { if(it.moveToFirst())channel to it.getString(0) else null }
     }.toMap()
+
+    fun fallbackDefaults(db:SQLiteDatabase):Map<String,String> = fallbackColumns.mapNotNull { (channel,column) ->
+        db.rawQuery("SELECT a.uid FROM account_preferences p JOIN accounts a ON a.uid=p.$column WHERE p.singleton=1",null)
+            .use { if(it.moveToFirst())channel to it.getString(0) else null }
+    }.toMap()
+
+    fun fallbackUid(db:SQLiteDatabase,channel:String?):String? {
+        val column=fallbackColumns[channel] ?: return null
+        return db.rawQuery("SELECT p.$column FROM account_preferences p WHERE p.singleton=1",null)
+            .use { if(it.moveToFirst() && !it.isNull(0))it.getString(0) else null }
+    }
+
+    fun fallbackEnabled(db:SQLiteDatabase):Boolean = db.rawQuery(
+        "SELECT fallback_enabled FROM account_preferences WHERE singleton=1",null
+    ).use { it.moveToFirst() && it.getInt(0)!=0 }
+
+    fun setFallbackEnabled(db:SQLiteDatabase,enabled:Boolean) {
+        db.execSQL("INSERT OR IGNORE INTO account_preferences(singleton) VALUES (1)")
+        db.update("account_preferences",ContentValues().apply { put("fallback_enabled",if(enabled)1 else 0) },"singleton=1",null)
+    }
 
     fun defaultUid(db:SQLiteDatabase,channel:String?=null):String? = channelDefaults(db)[channel] ?: db.rawQuery(
         "SELECT uid FROM accounts ORDER BY CASE WHEN uid=(SELECT default_uid FROM account_preferences WHERE singleton=1) THEN 0 ELSE 1 END,id LIMIT 1",null
@@ -50,13 +74,19 @@ internal object AccountPostings {
         updatePreference(db,column,uid)
     }
 
+    fun setFallbackDefault(db:SQLiteDatabase,channel:String,uid:String?) {
+        val column=requireNotNull(fallbackColumns[channel]) { "不支持的支付渠道" }
+        require(uid==null || account(db,uid)!=null) { "账户已不存在" }
+        updatePreference(db,column,uid)
+    }
+
     private fun updatePreference(db:SQLiteDatabase,column:String,uid:String?) {
         db.execSQL("INSERT OR IGNORE INTO account_preferences(singleton) VALUES (1)")
         db.update("account_preferences",ContentValues().apply { put(column,uid) },"singleton=1",null)
     }
 
     fun clearDeletedAccount(db:SQLiteDatabase,uid:String) {
-        for(column in listOf("default_uid")+channelColumns.values)
+        for(column in listOf("default_uid")+channelColumns.values+fallbackColumns.values)
             db.update("account_preferences",ContentValues().apply { putNull(column) },"$column=?",arrayOf(uid))
     }
 
@@ -77,6 +107,24 @@ internal object AccountPostings {
         return if(type==AccountType.LIABILITY)-signed else signed
     }
 
+    /** Pick the wallet default, or the configured bank card when the wallet cannot cover an expense. */
+    fun resolveDefault(db:SQLiteDatabase,source:String,origin:String,direction:String?,amount:Long?):String? {
+        val channel=if(source==Source.MANUAL.name)null else when(origin) {
+            PaymentApps.WECHAT -> "wechat"
+            PaymentApps.ALIPAY -> "alipay"
+            else -> null
+        }
+        val primaryUid=defaultUid(db,channel) ?: return null
+        if(!fallbackEnabled(db))return primaryUid
+        if(channel==null || direction!=Direction.EXPENSE.name || amount==null || amount<=0L)return primaryUid
+        val primary=account(db,primaryUid) ?: return primaryUid
+        if(primary.second!=AccountType.ASSET || primary.first>=amount)return primaryUid
+        val fallbackUid=fallbackUid(db,channel) ?: return primaryUid
+        if(fallbackUid==primaryUid)return primaryUid
+        val fallback=account(db,fallbackUid) ?: return primaryUid
+        return if(fallback.second==AccountType.ASSET && fallback.first>=amount)fallbackUid else primaryUid
+    }
+
     fun synchronize(db:SQLiteDatabase,id:Long,assignDefault:Boolean=false) {
         val stored=db.rawQuery("SELECT account_uid,account_effect,state,amount,direction,source,origin FROM records WHERE id=?",arrayOf(id.toString())).use {
             if(!it.moveToFirst())return
@@ -84,12 +132,7 @@ internal object AccountPostings {
         }
         var uid=stored.uid
         if(uid==null && assignDefault && stored.state==RecordState.POSTED.name) {
-            val channel=if(stored.source==Source.MANUAL.name)null else when(stored.origin) {
-                PaymentApps.WECHAT -> "wechat"
-                PaymentApps.ALIPAY -> "alipay"
-                else -> null
-            }
-            uid=defaultUid(db,channel)
+            uid=resolveDefault(db,stored.source,stored.origin,stored.direction,stored.amount)
         }
         val target=uid?.let { account(db,it) }
         val deleted=db.rawQuery("SELECT 1 FROM record_deletions WHERE record_id=?",arrayOf(id.toString())).use { it.moveToFirst() }

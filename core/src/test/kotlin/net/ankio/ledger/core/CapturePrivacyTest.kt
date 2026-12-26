@@ -26,6 +26,24 @@ class CapturePrivacyTest {
         val detail=page("com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI")
         assertTrue(CapturePrivacy.manualAllowed(detail))
         assertNull(PaymentPageDetector.detect(detail))
+        assertTrue(CapturePrivacy.manualAllowed(page("com.tencent.mm.plugin.luckymoney.ui.LuckyMoneyDetailUI")))
+        assertTrue(CapturePrivacy.manualAllowed(page("com.tencent.mm.plugin.wallet_core.ui.WalletOrderInfoUI")))
         assertTrue(CapturePrivacy.manualAllowed(page(text=arrayOf("支付成功","¥0.01"))))
+    }
+    @Test fun compatOcrFallbackOnlyAcceptsUnreadablePaymentFlowSurfaces() {
+        for(activity in listOf("com.tencent.mm.plugin.wallet_core.ui.WalletOrderInfoNewUI",
+            "com.tencent.mm.plugin.remittance.ui.RemittanceResultNewUI",
+            "com.tencent.mm.plugin.luckymoney.ui.LuckyMoneyDetailUI",
+            "com.tencent.mm.framework.app.UIPageFragmentActivity")) {
+            assertTrue(activity,CapturePrivacy.compatOcrAllowed(page(activity)))
+        }
+        assertTrue(CapturePrivacy.compatOcrAllowed(PaymentPage(PaymentApps.ALIPAY,7,
+            "com.alipay.android.msp.ui.views.MspContainerActivity",emptyList())))
+        assertFalse(CapturePrivacy.compatOcrAllowed(page(text=arrayOf("支付成功","¥13.00"))))
+        assertFalse(CapturePrivacy.compatOcrAllowed(page("com.tencent.mm.plugin.wallet.pwd.ui.WalletPasswordUI")))
+        assertFalse(CapturePrivacy.compatOcrAllowed(page().copy(editable=true)))
+        assertFalse(CapturePrivacy.compatOcrAllowed(page("com.tencent.mm.ui.chatting.ChattingUI")))
+        assertFalse(CapturePrivacy.compatOcrAllowed(page("com.tencent.mm.ui.LauncherUI")))
+        assertFalse(CapturePrivacy.compatOcrAllowed(page("com.tencent.mm.plugin.wallet.pwd.ui.WalletPasswordUI","请输入支付密码")))
     }
 }

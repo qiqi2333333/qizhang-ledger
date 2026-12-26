@@ -16,8 +16,13 @@ const AccountExperience=(()=>{
   $('account-count').textContent=`共 ${accounts.length} 个账户`;
   $('account-preferences').innerHTML='<h2 class="sr-only" id="account-preferences-title">默认记账扣款偏好</h2><div class="preference-controls" role="group" aria-labelledby="account-preferences-title">'+[['common','通用','wallet','isDefault'],['wechat','微信','','isWechatDefault'],['alipay','支付宝','','isAlipayDefault']].map(([channel,label,glyph,flag])=>{
    const account=accounts.find(a=>a[flag]);return `<button type="button" data-preference="${channel}" aria-label="${label}默认扣款，当前${escapeText(account?.name||(channel==='common'?'未设置':'跟随通用'))}，点击设置"><span class="preference-surface">${channel==='common'?icon(glyph):symbol({kind:channel})}<span>默认扣款</span>${icon('chevron-down')}</span></button>`;
-  }).join('')+'</div>';
-  $('account-preferences').querySelectorAll('[data-preference]').forEach(b=>b.onclick=()=>choosePreference(b.dataset.preference));
+  }).join('')+'</div>'+(window.QizhangPrefs&&QizhangPrefs.fallbackEnabled?'<div class="preference-fallback"><p class="preference-fallback-title">'+icon('right-left')+'<span>余额不足时自动改扣</span></p><div class="preference-controls" role="group" aria-label="微信或支付宝余额不足时自动改扣账户">'+[['wechat','微信','isWechatFallback'],['alipay','支付宝','isAlipayFallback']].map(([channel,label,flag])=>{
+   const account=accounts.find(a=>a[flag]);return `<button type="button" data-preference="fallback:${channel}" aria-label="${label}余额不足改扣，当前${escapeText(account?.name||'未设置')}，点击设置"><span class="preference-surface fallback-surface">${symbol({kind:channel})}<span class="preference-text">${label}补扣<small>${escapeText(account?.name||'未设置')}</small></span>${account?symbol(account):'<span class="fallback-placeholder" aria-hidden="true">＋</span>'}</span></button>`;
+  }).join('')+'</div></div>':'');
+  $('account-preferences').querySelectorAll('[data-preference]').forEach(b=>b.onclick=()=>{
+   const key=b.dataset.preference;
+   if(key.startsWith('fallback:'))chooseFallback(key.slice(9));else choosePreference(key);
+  });
   const listedAccounts=orderedAccounts().filter(a=>!hideZero||a.amountCents!==0);
   const emptyAccounts=hideZero&&accounts.length?'<div class="empty-state">零余额账户已隐藏<br>可在「我的 → 显示与偏好」中关闭</div>':'<div class="empty-state">还没有账户<br>添加常用账户，让收支各有所属</div>';
   $('accounts').innerHTML=listedAccounts.map(a=>`<button type="button" class="reference-account-row" data-account="${a.id}" data-uid="${a.uid}" aria-label="查看账户 ${escapeText(a.name)}">${symbol(a)}<span class="account-identity"><b>${escapeText(a.name)}</b>${accountRowMeta(a)}${accountRemark(a)}</span><strong>${mask(fmt(a.amountCents))}</strong>${icon('chevron-right')}</button>`).join('')||emptyAccounts;
@@ -56,17 +61,32 @@ const AccountExperience=(()=>{
    if(!native)throw Error('请在 Android 应用中设置账户');parse(native.setAccountPreference(channel,uid||''));refresh();assets();
   },channel!=='common','跟随通用默认');
  }
+ function chooseFallback(channel){
+  const label={wechat:'微信',alipay:'支付宝'}[channel],flag={wechat:'isWechatFallback',alipay:'isAlipayFallback'}[channel];
+  const defaultFlag={wechat:'isWechatDefault',alipay:'isAlipayDefault'}[channel];
+  const current=accounts.find(a=>a[flag])?.uid||'',primary=accounts.find(a=>a[defaultFlag])?.uid||accounts.find(a=>a.isDefault)?.uid||accounts[0]?.uid;
+  const options=accounts.filter(a=>a.uid!==primary);
+  showSheet(`${label}余额不足时改扣`,`<p class="sheet-copy">${label}默认账户余额不足以支付时，自动从所选银行卡全额扣款，避免零钱余额变成负数。余额足够时仍从${label}账户扣除。</p><button class="account-choice" data-fallback-uid="">${icon('ban')}<span>不启用自动改扣</span>${!current?icon('check'):''}</button><div class="account-picker">${options.map(a=>`<button class="account-choice ${a.uid===current?'selected':''}" data-fallback-uid="${a.uid}" aria-label="${escapeText(a.name)}，余额${money(a.amountCents)}">${symbol(a)}<span><b>${escapeText(a.name)}</b><small>${fmt(a.amountCents)}</small></span>${a.uid===current?icon('check'):''}</button>`).join('')||'<p class="sheet-copy">请先在资产页添加账户。</p>'}</div>`);
+  $('sheet').classList.add('account-picker-sheet');
+  UiScroll.mount(document.querySelector('.account-picker'),5);
+  $('sheet-content').querySelectorAll('[data-fallback-uid]').forEach(b=>b.onclick=()=>{try{
+   if(!native?.setFallbackAccount)throw Error('请在 Android 应用中设置账户');
+   const uid=b.dataset.fallbackUid||'';
+   parse(native.setFallbackAccount(channel,uid));refresh();assets();closeSheet();
+   notify(uid?'已设置余额不足自动改扣':'已关闭自动改扣');
+  }catch(error){notify(error.message||'设置失败')}});
+ }
  let libraryDraft=null;
  const libraryGroups=new Set(['ewallet']);
  const CARD_TYPES=[['savings','储蓄卡'],['credit','信用卡'],['social','社保卡'],['fund','公积金卡']];
  const cardTypeLabel=value=>CARD_TYPES.find(([id])=>id===value)?.[1]||'';
  const accountKindLabel=a=>accountBank(a.kind)||a.kind==='bank'?(cardTypeLabel(a.cardType)||(a.type==='LIABILITY'?'信用卡':'储蓄卡')):({wechat:'微信账户',alipay:'支付宝账户',cash:'现金账户'}[a.kind]||(a.type==='LIABILITY'?'负债账户':'资产账户'));
- const accountRowMeta=a=>{
-  const label=[...accountDefaultRoles(a),a.cardType?cardTypeLabel(a.cardType):''].filter(Boolean).join(' · ');
-  if(label)return `<small>${escapeText(label)}</small>`;
-  if(a.type==='LIABILITY')return '<small>信用账户 · 负债</small>';
-  return a.includedInAssets===false?'<small>不计入总资产</small>':'';
- };
+const accountRowMeta=a=>{
+ const type=a.cardType?cardTypeLabel(a.cardType):(a.type==='LIABILITY'?'信用账户 · 负债':(a.includedInAssets===false?'不计入总资产':''));
+ const roles=accountDefaultRoles(a);
+ return [type?`<span class="account-type-tag">${escapeText(type)}</span>`:'',
+  roles.length?`<span class="account-role-tags">${roles.map(role=>`<span>${escapeText(role)}</span>`).join('')}</span>`:''].filter(Boolean).join('');
+};
  const accountRemark=a=>{
   if(window.QizhangPrefs&&QizhangPrefs.showAccountNotes===false)return '';
   const text=String(a.description||'').trim();
@@ -183,7 +203,7 @@ const AccountExperience=(()=>{
     <div class="account-preview"><span class="account-preview-avatar" id="account-preview-avatar">${symbol({kind:bank?'bank':a.kind})}</span><span class="account-preview-name" id="account-preview-name">${escapeText(a.name||'未命名账户')}</span></div>
     <div class="account-form-card">
      <label class="account-field-row" for="account-name"><span class="account-field-label">名称</span><input id="account-name" maxlength="40" value="${escapeText(a.name)}" placeholder="例如：招商银行、饭卡" aria-describedby="account-name-count account-name-error"/><span id="account-name-count" class="account-name-count" aria-live="polite"></span></label>
-     <label class="account-field-row" for="account-description"><span class="account-field-label">备注</span><input id="account-description" maxlength="80" value="${escapeText(descInit)}" placeholder="尾号或完整卡号，如 2233 0006 0707 0123"/></label>
+     <label class="account-field-row" for="account-description"><span class="account-field-label">备注</span><input id="account-description" maxlength="80" value="${escapeText(descInit)}" placeholder="尾号或完整卡号，仅保存在本机"/></label>
      <label class="account-field-row account-balance-field" for="account-amount"><span class="account-field-label">当前余额</span><input id="account-amount" aria-label="当前账户余额" inputmode="decimal" type="text" maxlength="15" value="${escapeText(String(amountInit))}" placeholder="0" aria-describedby="account-amount-error"/></label>
     </div>
     <input id="account-kind" type="hidden" value="${bank?'bank':escapeText(a.kind)}"/>

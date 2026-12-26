@@ -71,9 +71,10 @@ const RecordExperience=(()=>{
   }
   const a=accounts.find(a=>a.uid===draft.accountUid);
   const income=$('direction').dataset.value==='INCOME',isDefault=a&&(a.isDefault||a.isWechatDefault&&draft.paymentProvider==='wechat'||a.isAlipayDefault&&draft.paymentProvider==='alipay');
+  const isFallback=!!(window.QizhangPrefs&&QizhangPrefs.fallbackEnabled)&&!isDefault&&a&&(a.isWechatFallback&&draft.paymentProvider==='wechat'||a.isAlipayFallback&&draft.paymentProvider==='alipay');
   $('record-attachment').hidden=income;
   const symbol=a?.kind==='wechat'?'<i class="fa-brands fa-weixin record-wechat" aria-hidden="true"></i>':a?AccountExperience.symbol(a):line('card');
-  $('record-account').innerHTML='<span class="record-select-surface">'+symbol+`<span class="record-select-value">${escapeText(accountLabel(draft.accountUid))}${isDefault?' (默认)':''}</span>`+line('down')+'</span>';$('record-account').disabled=working;
+  $('record-account').innerHTML='<span class="record-select-surface">'+symbol+`<span class="record-select-value">${escapeText(accountLabel(draft.accountUid))}${isDefault?' (默认)':isFallback?' (补扣)':''}</span>`+line('down')+'</span>';$('record-account').disabled=working;
   const categoryValue=$('category').textContent,categoryIcon=iconForCategory(categoryValue);$('category').innerHTML='<span class="record-select-surface">'+(categoryIcon?icon(categoryIcon):line('bolt'))+`<span class="record-select-value">${escapeText(categoryValue)}</span>`+line('down')+'</span>';
   $('record-account-label').textContent=income?'存入账户':'支出账户';
   $('record-reimbursement-switch').setAttribute('aria-checked',$('reimbursement-yes').getAttribute('aria-pressed'));$('record-reimbursement-switch').disabled=working;

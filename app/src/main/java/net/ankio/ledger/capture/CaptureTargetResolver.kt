@@ -5,7 +5,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Kept separate from package lookup: a known owner does not prove readable safe content. */
 internal suspend fun readManualCapturePage(read:suspend ()->CaptureProbeResult<net.ankio.ledger.core.PaymentPage>):CaptureProbeResult<net.ankio.ledger.core.PaymentPage> =
-    withTimeoutOrNull(2_600) {
+    withTimeoutOrNull(4_200) {
         var result=CaptureProbeResult<net.ankio.ledger.core.PaymentPage>(null,"query_empty")
         repeat(8) { attempt ->
             result=read()

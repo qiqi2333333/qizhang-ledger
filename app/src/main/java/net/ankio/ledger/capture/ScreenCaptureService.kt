@@ -196,9 +196,10 @@ open class ScreenCaptureService:AccessibilityService() {
     fun paymentDiagnostics()=paymentMonitor.diagnostics()
         .put("feedback",banner.diagnostics())
         .put("captureBusy",busy.get()).put("queueSize",ledger.captureQueue.size())
-        .put("runtimeRestore",org.json.JSONObject().put("attempts",runtimeRestoreAttempts)
+            .put("runtimeRestore",org.json.JSONObject().put("attempts",runtimeRestoreAttempts)
             .put("outcome",runtimeRestoreOutcome)
             .put("lastAttemptAgoMs",if(runtimeRestoreAt<0)-1 else SystemClock.elapsedRealtime()-runtimeRestoreAt))
+            .put("compatOcr",ledger.channels.compatOcrEnabled())
     /** ADB can inspect the running listener without bringing MainActivity forward. */
     override fun dump(fd:java.io.FileDescriptor,writer:java.io.PrintWriter,args:Array<out String>?) {
         super.dump(fd,writer,args)
@@ -234,6 +235,7 @@ open class ScreenCaptureService:AccessibilityService() {
             var enqueued=false
             val observations=linkedSetOf<String>()
             val windowDetails=linkedSetOf<String>()
+            var manualPage:net.ankio.ledger.core.PaymentPage?=null
             suspend fun readOwner():String?=foregroundPackage { windowDetails.add(it) }
             try {
                 val startAtMs=SystemClock.elapsedRealtime()
@@ -255,10 +257,19 @@ open class ScreenCaptureService:AccessibilityService() {
                 // A screenshot may NEVER be used as the probe that decides whether a page
                 // contains a password. Unknown/unreadable shared containers fail closed.
                 val manual=if(automatic)null else paymentMonitor.manualCheck(pkg,target.id)
+                manualPage=manual?.value
                 if(manual?.value?.let(net.ankio.ledger.core.CapturePrivacy::sensitive)==true)
                     throw PrivacyBlocked("支付验证页，暂不截图")
                 val safe=if(automatic)paymentMonitor.confirms(page!!) else manual?.value?.let(net.ankio.ledger.core.CapturePrivacy::manualAllowed)==true
-                if(!safe || !allowed() || currentTarget(pkg,target.id)==null)throw PrivacyBlocked()
+                // WeChat 8.0.55+ can expose an empty tree on bill/transfer/red-packet pages.
+                // With the explicit user opt-in, an intentional shake may capture only that
+                // verified payment window and read it with the bundled on-device OCR.
+                val compat=!automatic && !safe && ledger.channels.compatOcrEnabled() && Build.VERSION.SDK_INT>=34 &&
+                    manual?.value?.let(net.ankio.ledger.core.CapturePrivacy::compatOcrAllowed)==true
+                if(!safe && !compat || !allowed() || currentTarget(pkg,target.id)==null)
+                    throw PrivacyBlocked(manual?.let(paymentMonitor::manualRefusalMessage) ?: "页面暂不可读，请稍后再试")
+                if(compat)ledger.executionLog.event("ocr","capture","compat_ocr_enabled",
+                    org.json.JSONObject().put("package",pkg).put("window",target.id))
                 task=ledger.tasks.create(Source.OCR,if(automatic)"payment_auto:$pkg" else "shake:$pkg")
                 if(automatic)ledger.tasks.diagnose(task,"payment_identity","payment_page:$paymentBoot:${page!!.eventIdentity}")
                 ledger.tasks.diagnose(task,"trigger",(if(automatic)"payment_auto; " else "")+trigger.details(startAtMs))
@@ -293,7 +304,9 @@ open class ScreenCaptureService:AccessibilityService() {
                 ledger.executionLog.event(if(automatic)"payment_auto" else "ocr","capture","privacy_skipped")
                 // Automatic probes stay silent. An explicit shake must explain its refusal,
                 // without acquiring pixels or leaving a failed financial record behind.
-                if(!automatic && allowed())feedback(blocked.userMessage)
+                val suggestion=!ledger.channels.compatOcrEnabled() && Build.VERSION.SDK_INT>=34 &&
+                    manualPage?.let(net.ankio.ledger.core.CapturePrivacy::compatOcrAllowed)==true
+                if(!automatic && allowed())feedback(if(suggestion)"页面文字不可读，可在摇一摇运行状态开启新版微信兼容" else blocked.userMessage)
             } catch(cancelled:CancellationException) {
                 if(page!=null && !enqueued)paymentMonitor.rejectFrame(page)
                 if(!enqueued)task?.let { ledger.tasks.update(it,"CANCELLED","识别已停止，未新增账单");ledger.changed() }

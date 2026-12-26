@@ -24,6 +24,14 @@ class ChannelSettings(private val context: Context) {
     private val automaticGenerations=java.util.concurrent.ConcurrentHashMap<String,Long>()
     fun captureEnabled()=enabled(Channel.OCR) || automaticEnabled()
     fun automaticEnabled()=preferences.getBoolean("automatic_enabled",false)
+    /** Opt-in fallback for WeChat 8.0.55+ accessibility obfuscation: explicit shake only. */
+    fun compatOcrEnabled()=preferences.getBoolean("compat_ocr",false)
+    @Synchronized fun setCompatOcr(enabled:Boolean) {
+        if(compatOcrEnabled()==enabled)return
+        preferences.edit().putBoolean("compat_ocr",enabled).apply()
+        generations[Channel.OCR]=generation(Channel.OCR)+1
+        (context.applicationContext as? net.ankio.ledger.LedgerApp)?.executionLog?.event("ocr","switch",if(enabled)"compat_enabled" else "compat_disabled")
+    }
     fun selectedAutoPackages():Set<String> = preferences.getStringSet("auto_apps_v1",emptySet()).orEmpty().toSet()
         .intersect(net.ankio.ledger.core.PaymentApps.entries.map { it.packageName }.toSet())
     fun autoAllowed(packageName:String)=automaticEnabled() && packageName in selectedAutoPackages()

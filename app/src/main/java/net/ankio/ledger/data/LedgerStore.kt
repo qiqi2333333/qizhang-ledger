@@ -53,6 +53,8 @@ class LedgerStore(context: Context, private val name: String = "ledger.db", priv
     override fun onOpen(db:SQLiteDatabase) {
         super.onOpen(db)
         if(db.isReadOnly)return
+        // Idempotently add optional preference columns on existing databases before any reader runs.
+        AccountPostings.create(db)
         // Migrate one durable reference before clearing each legacy BLOB; safe to resume after a crash.
         var migratedBytes=0L
         db.rawQuery("SELECT i.record_id,length(i.image),r.received_at FROM capture_images i JOIN records r ON i.record_id=r.id WHERE i.image IS NOT NULL",null).use { c ->
@@ -1541,6 +1543,10 @@ class LedgerStore(context: Context, private val name: String = "ledger.db", priv
     @Synchronized fun setDefaultAccount(uid:String?)=AccountPostings.setDefault(writableDatabase,uid)
     fun channelDefaultAccounts():Map<String,String> = AccountPostings.channelDefaults(readableDatabase)
     @Synchronized fun setChannelDefaultAccount(channel:String,uid:String?)=AccountPostings.setChannelDefault(writableDatabase,channel,uid)
+    fun channelFallbackAccounts():Map<String,String> = AccountPostings.fallbackDefaults(readableDatabase)
+    @Synchronized fun setChannelFallbackAccount(channel:String,uid:String?)=AccountPostings.setFallbackDefault(writableDatabase,channel,uid)
+    fun fallbackEnabled():Boolean = AccountPostings.fallbackEnabled(readableDatabase)
+    @Synchronized fun setFallbackEnabled(enabled:Boolean)=AccountPostings.setFallbackEnabled(writableDatabase,enabled)
     @Synchronized fun setRecordAccount(id:Long,uid:String,accountUid:String?):LedgerRecord {
         val db=writableDatabase;db.beginTransaction()
         val previous: LedgerRecord

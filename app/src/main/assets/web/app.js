@@ -5,10 +5,10 @@ const native=window.LedgerNative;
 const QizhangMotion=(()=>{let scale=1;function apply(value){const n=Number(value);scale=Number.isFinite(n)&&n>=0?Math.min(n,10):1;document.documentElement.style.setProperty('--motion-scale',String(scale));document.documentElement.classList.toggle('motion-reduced',scale===0);return scale}function sync(){try{const value=Number(window.LedgerNative?.animatorScale?.());if(Number.isFinite(value))apply(value)}catch(_){}}function duration(ms){return Math.max(0,Math.round(Number(ms||0)*scale))}function reduced(){return scale===0||!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)}sync();return{apply,sync,duration,reduced,get scale(){return scale}}})();
 window.QizhangMotion=QizhangMotion;
 /* 显示与偏好：只保存在本机 WebView localStorage，默认值保持原有行为 */
-const QizhangPrefs={maskAssets:false,hideZero:false,haptics:true,showAccountNotes:true,ledgerFilter:'all',theme:'system',defaultPage:'ledger',statsType:'balance'};
+const QizhangPrefs={maskAssets:false,hideZero:false,haptics:true,showAccountNotes:true,fallbackEnabled:false,ledgerFilter:'all',theme:'system',defaultPage:'ledger',statsType:'balance'};
 try{const saved=JSON.parse(localStorage.getItem('qizhang.prefs.v1')||'{}');if(saved&&typeof saved==='object'){for(const key of ['maskAssets','hideZero','haptics','showAccountNotes'])if(typeof saved[key]==='boolean')QizhangPrefs[key]=saved[key];if(['all','expense','income'].includes(saved.ledgerFilter))QizhangPrefs.ledgerFilter=saved.ledgerFilter;if(['system','light','dark'].includes(saved.theme))QizhangPrefs.theme=saved.theme;if(['ledger','stats','assets','settings'].includes(saved.defaultPage))QizhangPrefs.defaultPage=saved.defaultPage;if(['balance','expense','income'].includes(saved.statsType))QizhangPrefs.statsType=saved.statsType}}catch(_){}
 let systemDarkOverride=null;
-try{const nativePrefs=native?.uiPreferences?JSON.parse(native.uiPreferences()):null;if(nativePrefs?.ok){if(['system','light','dark'].includes(nativePrefs.theme))QizhangPrefs.theme=nativePrefs.theme;if(['ledger','stats','assets','settings'].includes(nativePrefs.defaultPage))QizhangPrefs.defaultPage=nativePrefs.defaultPage;if(['balance','expense','income'].includes(nativePrefs.statsType))QizhangPrefs.statsType=nativePrefs.statsType;if(typeof nativePrefs.systemDark==='boolean')systemDarkOverride=nativePrefs.systemDark}}catch(_){}
+try{const nativePrefs=native?.uiPreferences?JSON.parse(native.uiPreferences()):null;if(nativePrefs?.ok){if(['system','light','dark'].includes(nativePrefs.theme))QizhangPrefs.theme=nativePrefs.theme;if(['ledger','stats','assets','settings'].includes(nativePrefs.defaultPage))QizhangPrefs.defaultPage=nativePrefs.defaultPage;if(['balance','expense','income'].includes(nativePrefs.statsType))QizhangPrefs.statsType=nativePrefs.statsType;if(typeof nativePrefs.fallbackEnabled==='boolean')QizhangPrefs.fallbackEnabled=nativePrefs.fallbackEnabled;if(typeof nativePrefs.systemDark==='boolean')systemDarkOverride=nativePrefs.systemDark}}catch(_){}
 window.QizhangPrefs=QizhangPrefs;
 function saveQizhangPrefs(){try{localStorage.setItem('qizhang.prefs.v1',JSON.stringify(QizhangPrefs))}catch(_){}try{native?.setUiPreference?.('theme',QizhangPrefs.theme);native?.setUiPreference?.('defaultPage',QizhangPrefs.defaultPage);native?.setUiPreference?.('statsType',QizhangPrefs.statsType)}catch(_){}}
 const systemDark=()=>systemDarkOverride!=null?systemDarkOverride:!!(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);
@@ -160,7 +160,7 @@ function syncTaskEditor(){if((!recordPanelOpen&&page!=='import')||!draft?.recogn
 function capsuleBounds(){return {left:innerWidth/2-80,top:innerHeight-90,width:160,height:52}}
 function showRecordPanel(origin){if(page==='import')go('ledger');if(recordPanelOpen&&!recordPanelClosing)return;closeSheet(false);const panel=$('record-panel');window.QizhangModal?.clear(panel);panel._fade?.cancel();panel._fade=null;if(recordHome){if(recordHome.parentNode)recordHome.replaceWith($('import'));recordHome=null}recordAnchor=origin?{left:origin.left,top:origin.top,width:origin.width,height:origin.height}:capsuleBounds();recordHome=document.createComment('record-editor-home');$('import').before(recordHome);panel.querySelector('.record-panel-content').append($('import'));recordPanelOpen=true;recordPanelClosing=false;panel.hidden=false;panel.open=true;const shade=$('record-shade');shade.hidden=false;shade.style.opacity='';panel.querySelector('.record-panel-content').scrollTop=0;PanelFocus.activate(panel,recordReturnControl);window.QizhangModal?window.QizhangModal.enter(panel,{shade}):pageEnter(panel);remember()}
 function closeRecordPanel(animate=true,done=()=>{}){const panel=$('record-panel');if(!panel.open){done();return}if(recordPanelClosing)return;recordPanelOpen=false;recordPanelClosing=true;const shade=$('record-shade');const finish=()=>{if(!panel.open){recordPanelClosing=false;return}panel.hidden=true;panel.open=false;FluidMotion.stop(panel);window.QizhangModal?.clear(panel);panel.removeAttribute('style');panel.classList.remove('morphing','page-enter');panel._fade?.cancel();panel._fade=null;panel.querySelector('.record-panel-content').style.opacity='1';$('capture-preview').removeAttribute('src');$('capture-gallery').innerHTML='';shade.hidden=true;shade.style.opacity='';document.querySelector('.workspace').removeAttribute('aria-hidden');if(recordHome){if(recordHome.parentNode)recordHome.replaceWith($('import'));recordHome=null}else if(panel.contains($('import'))){document.querySelector('.workspace').append($('import'))}PanelFocus.release(panel);recordPanelClosing=false;remember();done()};if(animate!==false&&window.QizhangModal)window.QizhangModal.exit(panel,finish,{shade});else finish()}
-function settingsHelp(){showSheet('如何记账',`<div class="settings-help"><h3>自动记支出</h3><p>开启微信或支付宝开关并授权页面识别，支付成功后自动截图识别入账。</p><h3>摇一摇补录</h3><p>打开支付结果或账单详情，摇动手机补录；收入可用手动记账或导入截图记录。</p><h3>数据保存在本机</h3><p>识别与账本都在本机完成，截图不上传、不联网。</p></div>`)}
+function settingsHelp(){showSheet('如何记账',`<div class="settings-help"><h3>自动记支出</h3><p>开启微信或支付宝开关并授权页面识别，支付成功后自动截图识别入账。</p><h3>摇一摇补录</h3><p>打开支付结果或账单详情，摇动手机补录；若新版微信提示「页面暂不可读」，可在「摇一摇运行状态」中开启新版微信兼容，对本机账单窗口做 OCR 识别。收入可用手动记账或导入截图记录。</p><h3>余额不足改扣</h3><p>在「显示与偏好」打开「余额不足自动改扣」后，即可在资产页为微信、支付宝分别指定补扣银行卡。自动记账时若零钱或余额不足以支付，将直接从所选银行卡全额扣款，避免钱包余额显示为负数；关闭开关后恢复原有扣款方式。</p><h3>数据保存在本机</h3><p>识别与账本都在本机完成，截图不上传、不联网。</p></div>`)}
 function drawSettings(){
  for(const toggle of document.querySelectorAll('[data-payment-app]')) {
   const app=(automatic.applications||[]).find(a=>a.packageName===toggle.dataset.paymentApp);
@@ -610,6 +610,7 @@ function showPreferences(){
   ['maskAssets','资产金额打码','资产页总资产、负债与余额用星号显示'],
   ['hideZero','隐藏零余额账户','资产列表不显示余额为 0 的账户'],
   ['showAccountNotes','显示账户备注','在资产卡片显示备注中的卡号、尾号等信息，关闭后隐藏'],
+  ['fallbackEnabled','余额不足自动改扣','开启后可在资产页为微信、支付宝指定补扣银行卡，关闭则恢复原默认扣款样式'],
   ['haptics','触感反馈','点击按钮、开关与导航时使用系统触感反馈']
  ];
  const rowHtml=rows.map(([key,title,sub])=>{const on=!!QizhangPrefs[key];return `<button type="button" class="pref-row" data-pref="${key}" role="switch" aria-checked="${on}"><span class="pref-text"><b>${title}</b><small>${sub}</small></span><span class="switch ${on?'':'off'}" aria-hidden="true" aria-checked="${on}"></span></button>`}).join('');
@@ -633,7 +634,8 @@ function showPreferences(){
   const on=!!QizhangPrefs[key];
   row.setAttribute('aria-checked',String(on));
   const sw=row.querySelector('.switch');if(sw){sw.classList.toggle('off',!on);sw.setAttribute('aria-checked',String(on))}
-  if(key==='maskAssets'||key==='hideZero'||key==='showAccountNotes')drawAssets();
+  if(key==='fallbackEnabled'){try{native?.setFallbackEnabled?.(on)}catch(_){notify('开关保存失败，请重试');return}}
+  if(key==='maskAssets'||key==='hideZero'||key==='showAccountNotes'||key==='fallbackEnabled')drawAssets();
   if(key==='haptics'&&on)haptic('switch');
  });
 }
@@ -941,7 +943,7 @@ function accountSymbol(target){
  const [icon,color,bg]=accountStyles[kind]||accountStyles.custom;
  return `<i class="fa-solid fa-${icon}" style="color:${color}" aria-hidden="true"></i>`;
 }
-function accountDefaultRoles(account){return [account.isDefault?'通用默认':'',account.isWechatDefault?'微信默认':'',account.isAlipayDefault?'支付宝默认':''].filter(Boolean)}
+function accountDefaultRoles(account){const fallbackOn=!!(window.QizhangPrefs&&QizhangPrefs.fallbackEnabled);return [account.isDefault?'通用默认':'',account.isWechatDefault?'微信默认':'',account.isAlipayDefault?'支付宝默认':'',fallbackOn&&account.isWechatFallback?'微信补扣':'',fallbackOn&&account.isAlipayFallback?'支付宝补扣':''].filter(Boolean)}
 function drawAssets(){AccountExperience.assets()}
 $('hide-assets').onclick=()=>{assetsHidden=!assetsHidden;drawAssets();remember()};
 $('add-account').onclick=()=>editAccount();

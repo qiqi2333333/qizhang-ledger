@@ -13,7 +13,8 @@ data class ValidatedBackup(val records: List<LedgerRecord>, val channels: Map<Ch
     val histories:Map<String,List<RestoredCaptureHistory>> = emptyMap(),
     val reimbursement: JSONObject? = null, val defaultAccountUid:String? = null,
     val channelDefaultAccounts:Map<String,String> = emptyMap(),
-    val transfers:List<AccountTransfer> = emptyList(), val recurring:List<RecurringRule> = emptyList())
+    val transfers:List<AccountTransfer> = emptyList(), val recurring:List<RecurringRule> = emptyList(),
+    val channelFallbackAccounts:Map<String,String> = emptyMap(), val fallbackEnabled:Boolean = false)
 
 object LedgerBackup {
     const val MAX_BYTES = 16 * 1024 * 1024
@@ -55,7 +56,7 @@ object LedgerBackup {
     }
     fun encode(store: LedgerStore, channels: ChannelSettings): String = synchronized(store) {
         val records=store.all()
-        val root=JSONObject(encode(records, channels, store.accounts(), store.customCategories(),store.defaultAccount()?.uid,store.channelDefaultAccounts(),AccountTransfers(store).list(),RecurringBills(store).list()))
+        val root=JSONObject(encode(records, channels, store.accounts(), store.customCategories(),store.defaultAccount()?.uid,store.channelDefaultAccounts(),AccountTransfers(store).list(),RecurringBills(store).list(),store.channelFallbackAccounts(),store.fallbackEnabled()))
         val histories=JSONObject()
         val grouped=store.captureHistories()
         var imageBytes=0L
@@ -95,6 +96,8 @@ object LedgerBackup {
             if(!hadAccounts) {
                 if(backup.defaultAccountUid!=null)store.setDefaultAccount(backup.defaultAccountUid)
                 backup.channelDefaultAccounts.forEach { (channel,uid)->store.setChannelDefaultAccount(channel,uid) }
+                backup.channelFallbackAccounts.forEach { (channel,uid)->store.setChannelFallbackAccount(channel,uid) }
+                store.setFallbackEnabled(backup.fallbackEnabled)
             }
             for((uid,id) in store.activeRecordIdsByUid())if(uid !in old)restoreMedia(requireNotNull(store.get(id)))
             backup.reimbursement?.let { ReimbursementStore(store.reimbursementContext,store).restoreMetadata(it,originalFiles,createdOriginals) }
@@ -120,8 +123,10 @@ object LedgerBackup {
 
     fun encode(records: List<LedgerRecord>, channels: ChannelSettings,
                accounts: List<LedgerAccount> = emptyList(), categories: List<CustomCategory> = emptyList(), defaultAccountUid:String? = null,
-               channelDefaultAccounts:Map<String,String> = emptyMap(), transfers:List<AccountTransfer> = emptyList(), recurring:List<RecurringRule> = emptyList()): String {
+               channelDefaultAccounts:Map<String,String> = emptyMap(), transfers:List<AccountTransfer> = emptyList(), recurring:List<RecurringRule> = emptyList(),
+               channelFallbackAccounts:Map<String,String> = emptyMap(), fallbackEnabled:Boolean = false): String {
         validateChannelDefaults(channelDefaultAccounts,accounts)
+        validateChannelDefaults(channelFallbackAccounts,accounts)
         val settings = JSONObject()
         ChannelSettings.Channel.entries.forEach { settings.put(it.key, channels.enabled(it)) }
         val array = JSONArray()
@@ -180,7 +185,8 @@ object LedgerBackup {
             .put("channels", settings).put("records", array).put("accounts", accountArray)
             .put("customCategories", custom).put("defaultAccountUid",defaultAccountUid?:JSONObject.NULL)
             .put("channelDefaultAccounts",JSONObject(channelDefaultAccounts)).put("transfers",transferArray)
-            .put("recurring",recurringArray).toString(2)
+            .put("recurring",recurringArray).put("channelFallbackAccounts",JSONObject(channelFallbackAccounts))
+            .put("fallbackEnabled",fallbackEnabled).toString(2)
     }
 
     private fun validateChannelDefaults(defaults:Map<String,String>,accounts:List<LedgerAccount>) {
@@ -282,6 +288,11 @@ object LedgerBackup {
             defaults.keys().asSequence().associateWith { defaults.get(it) as? String ?: error("支付渠道默认账户格式错误") }
         }else emptyMap()
         validateChannelDefaults(channelDefaultAccounts,accounts)
+        val channelFallbackAccounts=if(root.has("channelFallbackAccounts")) {
+            val fallbacks=root.getJSONObject("channelFallbackAccounts")
+            fallbacks.keys().asSequence().associateWith { fallbacks.get(it) as? String ?: error("支付渠道改扣账户格式错误") }
+        }else emptyMap()
+        validateChannelDefaults(channelFallbackAccounts,accounts)
         val accountsByUid=accounts.associateBy { it.uid }
         val transfers=if(version>=8) {
             val values=root.getJSONArray("transfers")
@@ -365,6 +376,6 @@ object LedgerBackup {
                     str("cycle",16),num("startAt"),num("nextAt"),obj.getBoolean("active"),num("createdAt"))
             }
         } else emptyList()
-        return ValidatedBackup(records, channels, accounts, categories,histories,reimbursement,defaultAccountUid,channelDefaultAccounts,transfers,recurring)
+        return ValidatedBackup(records, channels, accounts, categories,histories,reimbursement,defaultAccountUid,channelDefaultAccounts,transfers,recurring,channelFallbackAccounts,root.optBoolean("fallbackEnabled",false))
     }
 }

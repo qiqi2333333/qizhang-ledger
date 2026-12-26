@@ -1330,6 +1330,12 @@ button{-webkit-tap-highlight-color:transparent}
 :root[data-theme="dark"] .preference-surface{background:var(--well);color:var(--ink)}
 :root[data-theme="dark"] .preference-surface>i:first-child{color:var(--accent)}
 :root[data-theme="dark"] .preference-surface>i:last-child{color:var(--muted)}
+:root[data-theme="dark"] .preference-fallback{border-top-color:var(--line)}
+:root[data-theme="dark"] .preference-fallback-title,:root[data-theme="dark"] .preference-text small{color:var(--muted)}
+:root[data-theme="dark"] .preference-fallback-title>i{color:var(--accent)}
+:root[data-theme="dark"] .fallback-placeholder{border-color:var(--line);color:var(--muted)}
+:root[data-theme="dark"] .account-identity .account-type-tag{color:var(--accent)}
+:root[data-theme="dark"] .account-identity .account-role-tags>span{background:var(--well);color:var(--muted)}
 :root[data-theme="dark"] .account-identity small{color:var(--accent)}
 :root[data-theme="dark"] .reference-account-row>i{color:var(--muted)}
 :root[data-theme="dark"] .account-choice.selected{background:rgba(110,147,255,.16)}

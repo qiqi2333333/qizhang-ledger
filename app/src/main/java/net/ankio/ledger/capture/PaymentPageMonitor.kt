@@ -156,17 +156,26 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
     }
     /** Query again at the acquisition boundary. Old matches never authorize a new frame. */
     suspend fun confirms(match:PaymentMatch):Boolean=readLock.withLock {
-        val page=readPage(match.packageName,match.windowId).value?:return@withLock false
+        val page=readPage(match.packageName,match.windowId,700).value?:return@withLock false
         visits.detect(page)?.let { it.activity==match.activity && it.signature==match.signature && it.eventIdentity==match.eventIdentity }==true
     }
     suspend fun manualCheck(pkg:String,window:Int):CaptureProbeResult<PaymentPage> = readLock.withLock {
-        val result=readManualCapturePage { readPage(pkg,window,700,automatic=false) }
+        val result=readManualCapturePage { readPage(pkg,window,1_200,automatic=false) }
         val accepted=result.value?.let(CapturePrivacy::manualAllowed)==true
         service.ledger.executionLog.event("ocr","preflight",if(accepted)"accepted" else "blocked",
             JSONObject().put("package",pkg).put("window",window).put("probeOutcome",result.outcome).put("probe",JSONObject(probeDetails.toString())))
         result
     }
-    private suspend fun readPage(expectedPackage:String?=null,expectedWindow:Int?=null,timeout:Long=180,automatic:Boolean=true):CaptureProbeResult<PaymentPage> =
+    /** Distinguish an oversized/slow tree from an actual payment-authentication screen. */
+    fun manualRefusalMessage(result:CaptureProbeResult<PaymentPage>):String {
+        val stage=probeDetails.optString("stage")
+        return when(result.outcome) {
+            "query_timeout","query_busy" -> "页面内容较多，请稍候再摇一摇"
+            "target_changed" -> "页面正在切换，请停留后再摇一摇"
+            else -> if(stage=="tree_limit")"页面内容较多，请稍候再摇一摇" else "页面暂不可读，请稍后再试"
+        }
+    }
+    private suspend fun readPage(expectedPackage:String?=null,expectedWindow:Int?=null,timeout:Long=450,automatic:Boolean=true):CaptureProbeResult<PaymentPage> =
         probe.readResult(timeout,onLateResult=::lateProbeReady) {
             val detail=JSONObject().put("stage","windows").put("at",System.currentTimeMillis())
             fun missing(stage:String):PaymentPage? { probeDetails=JSONObject(detail.toString()).put("stage",stage);return null }
@@ -177,9 +186,12 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
                 detail.put("selectedWindow",selected.id).put("selectedType",selected.type)
                 if(selected.type!=android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION)return@readResult missing("not_application_window")
                 val activity=activities[selected.id].orEmpty()
-                val pkg=packages[selected.id] ?: if(!automatic)expectedPackage.orEmpty() else ""
-                detail.put("cachedPackage",pkg).put("cachedActivity",activity)
-                if(expectedWindow!=null && selected.id!=expectedWindow || expectedPackage!=null && pkg!=expectedPackage)return@readResult missing("target_changed")
+                val cached=packages[selected.id]
+                // Manual preflight already has an owner-verified package; a stale cached
+                // owner for a recycled window ID must not reject the current page.
+                val pkg=if(!automatic && expectedPackage!=null)expectedPackage else cached.orEmpty()
+                detail.put("cachedPackage",cached.orEmpty()).put("requestedPackage",expectedPackage.orEmpty()).put("cachedActivity",activity)
+                if(expectedWindow!=null && selected.id!=expectedWindow)return@readResult missing("target_changed")
                 if(automatic && !service.ledger.channels.autoAllowed(pkg))return@readResult missing("application_not_selected")
                 if(!automatic && !CapturePrivacy.manualPackageAllowed(pkg))return@readResult missing("activity_not_eligible")
                 available.firstOrNull { it.id==selected.id }?.let { if(Build.VERSION.SDK_INT>=33)it.getRoot(0) else it.root }
@@ -190,6 +202,7 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
                 !CapturePrivacy.manualPackageAllowed(pkg) || expectedPackage!=null && pkg!=expectedPackage ||
                 automatic && (!service.ledger.channels.autoAllowed(pkg) || pkg!=detail.optString("cachedPackage"))) { root.recycle();return@readResult missing("root_package_mismatch") }
             val window=root.windowId
+            if(automatic && packages[window]!=pkg)packages[window]=pkg
             val activity=activities[window].orEmpty()
             if(automatic && (PaymentVisits.isNavigation(pkg,activity) || !PaymentPageDetector.eligibleActivity(pkg,activity))) {
                 // Navigation is evidence only for the selected, owner-verified
@@ -206,11 +219,12 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
                 while(queue.isNotEmpty()) {
                     val (node,depth)=queue.removeFirst()
                     try {
-                        // The measured Alipay result has 100 nodes but reaches depth 28.
+                        // Modern payment containers (WeChat LiteApp/Flutter, Alipay)
+                        // expose far larger trees than the original 100-node Alipay result.
                         // Keep bounded traversal and reject any partial tree, including one
                         // whose unvisited children might contain an authentication field.
-                        if(++count>400 || depth>64) {
-                            detail.put("limit",if(count>400)"nodes" else "depth").put("depth",depth)
+                        if(++count>1600 || depth>96) {
+                            detail.put("limit",if(count>1600)"nodes" else "depth").put("depth",depth)
                             clipped=true;break
                         }
                         if(node.isVisibleToUser) {
@@ -221,9 +235,9 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
                                 if(it.isNotBlank() && it.length<=2048)texts.add(it)
                             }
                         }
-                        if(chars>16000) { detail.put("limit","text");clipped=true;break }
-                        for(i in 0 until node.childCount.coerceAtMost(80))node.getChild(i)?.let { queue.add(it to depth+1) }
-                        if(node.childCount>80) { detail.put("limit","children");clipped=true }
+                        if(chars>48000) { detail.put("limit","text");clipped=true;break }
+                        for(i in 0 until node.childCount.coerceAtMost(200))node.getChild(i)?.let { queue.add(it to depth+1) }
+                        if(node.childCount>200) { detail.put("limit","children");clipped=true }
                     } finally { node.recycle() }
                 }
             } finally { queue.forEach { it.first.recycle() } }

@@ -65,8 +65,8 @@ android {
         applicationId = "com.qizhang.ledger"
         minSdk = 30
         targetSdk = 36
-        versionCode = 131
-        versionName = "1.0.1"
+        versionCode = 132
+        versionName = "1.1.0-beta"
         buildConfigField("String", "LOCAL_OCR_ENGINE", "\"paddle-v6-tiny\"")
         buildConfigField("String", "LOCAL_OCR_LABEL", "\"PaddleOCR V6 Tiny\"")
         testInstrumentationRunner = providers.gradleProperty("ledgerTestRunner").getOrElse("androidx.test.runner.AndroidJUnitRunner")
