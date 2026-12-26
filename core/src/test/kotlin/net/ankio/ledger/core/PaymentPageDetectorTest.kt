@@ -177,6 +177,38 @@ class PaymentPageDetectorTest {
         assertFalse(gate.observe(refreshed))
         assertTrue(gate.observe(anotherAmount));assertTrue(gate.claim(anotherAmount))
     }
+    @Test fun compatMatchCoversOnlyUnreadablePaymentResultWindows() {
+        for(activity in listOf("com.tencent.mm.plugin.remittance.ui.RemittanceResultNewUI",
+            "com.tencent.mm.plugin.wallet.pay.ui.WalletPayUI",
+            "com.tencent.mm.framework.app.UIPageFragmentActivity",
+            PaymentPageDetector.WECHAT_LITE_RESULT,
+            PaymentPageDetector.WECHAT_LITE_OPAQUE_RESULT)) {
+            val match=PaymentPageDetector.compatMatch(page(pkg=PaymentApps.WECHAT,activity=activity))
+            assertNotNull(activity,match)
+            assertTrue(match!!.eventIdentity.startsWith("compat:"))
+            assertEquals(match.signature,match.eventIdentity)
+        }
+        assertNotNull(PaymentPageDetector.compatMatch(PaymentPage(PaymentApps.ALIPAY,7,
+            "com.alipay.android.msp.ui.views.MspContainerActivity",emptyList())))
+        // Transfer amount input, bill details and generic WebView containers must never
+        // trigger automatic OCR: only an explicit shake may read them.
+        for(activity in listOf("com.tencent.mm.plugin.remittance.ui.RemittanceUI",
+            "com.tencent.mm.plugin.remittance.ui.RemittanceDetailUI",
+            "com.tencent.mm.plugin.webview.ui.tools.MMWebViewUI",
+            "com.tencent.mm.plugin.luckymoney.ui.LuckyMoneyDetailUI",
+            "com.tencent.mm.plugin.luckymoney.ui.LuckyMoneyPrepareUI",
+            "com.tencent.mm.plugin.wallet_core.ui.WalletOrderInfoNewUI")) {
+            assertNull(activity,PaymentPageDetector.compatMatch(page(pkg=PaymentApps.WECHAT,activity=activity)))
+            assertTrue(activity,CapturePrivacy.compatOcrAllowed(page(pkg=PaymentApps.WECHAT,activity=activity)))
+        }
+        // Readable text follows the strict detector, never the opaque fallback.
+        assertNull(PaymentPageDetector.compatMatch(page(PaymentApps.WECHAT,PaymentPageDetector.WECHAT_FRAMEWORK_RESULT,"支付成功","¥13.00","完成")))
+        assertNull(PaymentPageDetector.compatMatch(page(pkg=PaymentApps.WECHAT,activity="com.tencent.mm.ui.chatting.ChattingUI")))
+        assertNull(PaymentPageDetector.compatMatch(page(pkg=PaymentApps.WECHAT,activity="com.tencent.mm.plugin.wallet.pwd.ui.WalletPasswordUI")))
+        assertNull(PaymentPageDetector.compatMatch(page(pkg=PaymentApps.WECHAT,activity="com.tencent.mm.plugin.webview.ui.tools.MMWebViewUI","支付成功")))
+        assertNull(PaymentPageDetector.compatMatch(page(pkg=PaymentApps.WECHAT,activity=PaymentPageDetector.WECHAT_FRAMEWORK_RESULT).copy(editable=true)))
+        assertNull(PaymentPageDetector.compatMatch(page(pkg=PaymentApps.WECHAT,activity="com.tencent.mm.plugin.wallet_core.ui.WalletOrderInfoNewUI")))
+    }
 }
 
 

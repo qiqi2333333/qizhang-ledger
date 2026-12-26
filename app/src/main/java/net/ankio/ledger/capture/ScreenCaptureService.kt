@@ -271,7 +271,10 @@ open class ScreenCaptureService:AccessibilityService() {
                 if(compat)ledger.executionLog.event("ocr","capture","compat_ocr_enabled",
                     org.json.JSONObject().put("package",pkg).put("window",target.id))
                 task=ledger.tasks.create(Source.OCR,if(automatic)"payment_auto:$pkg" else "shake:$pkg")
-                if(automatic)ledger.tasks.diagnose(task,"payment_identity","payment_page:$paymentBoot:${page!!.eventIdentity}")
+                if(automatic) {
+                    ledger.tasks.diagnose(task,"payment_identity","payment_page:$paymentBoot:${page!!.eventIdentity}")
+                    ledger.tasks.diagnose(task,"capture_kind",if(page.eventIdentity.startsWith("compat:"))"compat_ocr" else "native_text_gate")
+                }
                 ledger.tasks.diagnose(task,"trigger",(if(automatic)"payment_auto; " else "")+trigger.details(startAtMs))
                 ledger.changed()
                 ledger.tasks.diagnose(task,"stage","screenshot")
@@ -294,7 +297,15 @@ open class ScreenCaptureService:AccessibilityService() {
                 ledger.tasks.diagnose(task,"window_details",windowDetails.toList().takeLast(2).joinToString(" | "))
                 val feedbackTask=task
                 enqueued=ledger.captureQueue.enqueue(task,pkg,automatic,processorFactory) { message,loading ->
-                    feedback(message,loading,if(!loading && message.startsWith("已记账"))ledger.tasks.recordId(feedbackTask) else null)
+                    if(automatic) {
+                        // Automatic attempts are silent unless a bill was actually saved. A
+                        // pre-payment page or a transient window must never raise a failure pill.
+                        ledger.channels.status(message);ledger.changed()
+                        val record=if(!loading)ledger.tasks.recordId(feedbackTask) else null
+                        val saved=record!=null && ledger.store.get(record)!=null
+                        if(saved)feedback(message,false,record)
+                        else if(!loading)page?.takeIf { it.eventIdentity.startsWith("compat:") }?.let(paymentMonitor::compatFailed)
+                    } else feedback(message,loading,if(!loading && message.startsWith("已记账"))ledger.tasks.recordId(feedbackTask) else null)
                 }
                 if(!enqueued)throw RecognitionException("识别任务较多，请稍后重新摇一摇补录")
                 ledger.changed()
@@ -306,7 +317,7 @@ open class ScreenCaptureService:AccessibilityService() {
                 // without acquiring pixels or leaving a failed financial record behind.
                 val suggestion=!ledger.channels.compatOcrEnabled() && Build.VERSION.SDK_INT>=34 &&
                     manualPage?.let(net.ankio.ledger.core.CapturePrivacy::compatOcrAllowed)==true
-                if(!automatic && allowed())feedback(if(suggestion)"页面文字不可读，可在摇一摇运行状态开启新版微信兼容" else blocked.userMessage)
+                if(!automatic && allowed())feedback(if(suggestion)"页面文字不可读，可在「我的→摇一摇识别→摇一摇运行状态」重新开启新版微信兼容" else blocked.userMessage)
             } catch(cancelled:CancellationException) {
                 if(page!=null && !enqueued)paymentMonitor.rejectFrame(page)
                 if(!enqueued)task?.let { ledger.tasks.update(it,"CANCELLED","识别已停止，未新增账单");ledger.changed() }
@@ -319,7 +330,9 @@ open class ScreenCaptureService:AccessibilityService() {
                     ledger.tasks.diagnose(it,"window_details",windowDetails.toList().takeLast(2).joinToString(" | "))
                     ledger.tasks.update(it,"FAILED",message);ledger.changed()
                 }
-                if(allowed())feedback(message)
+                if(allowed()) {
+                    if(automatic) { ledger.channels.status(message);ledger.changed() } else feedback(message)
+                }
             } finally {
                 bitmap?.recycle()
                 if(requestId==id) { busy.set(false);activeAutomatic=null;activePackage=null;job=null;paymentMonitor.schedule() }

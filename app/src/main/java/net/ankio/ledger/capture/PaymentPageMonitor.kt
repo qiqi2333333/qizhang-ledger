@@ -23,6 +23,9 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
     private val claims=PaymentGate()
     private val visits=PaymentVisits(service)
     private val rejectedEvents=java.util.concurrent.ConcurrentHashMap<String,Long>()
+    // Accessibility-obfuscated pages cannot be recognized by text alone. Bound automatic
+    // screenshot attempts per window so a quiet page never becomes a polling loop.
+    private val compatAttempts=java.util.concurrent.ConcurrentHashMap<String,Pair<Int,Long>>()
     private var check:Job?=null
     private val checks=Channel<Unit>(Channel.CONFLATED)
     @Volatile private var checking=false
@@ -56,6 +59,7 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
                 .put("changes",event.windowChanges).put("package",lastEventPackage).put("class",event.className?.toString().orEmpty().take(180)))
         if(event.eventType==AccessibilityEvent.TYPE_WINDOWS_CHANGED && event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_REMOVED!=0) {
             activities.remove(event.windowId);packages.remove(event.windowId)
+            compatAttempts.keys.removeIf { it.startsWith("${event.windowId}|") }
         }
         if(event.eventType==AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             windowEvents++
@@ -118,7 +122,9 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
             if(match!=null && service.automaticCaptureAvailable()) {
                 val key="${match.windowId}|${match.activity}"
                 if((rejectedEvents[key]?:-1L)<lastEventAt && claims.observe(match) && claims.claim(match)) {
-                    service.ledger.executionLog.event("payment_auto","detection","matched",diagnostics())
+                    if(match.eventIdentity.startsWith("compat:"))recordCompatAttempt(key)
+                    service.ledger.executionLog.event("payment_auto","detection",
+                        if(match.eventIdentity.startsWith("compat:"))"matched_compat" else "matched",diagnostics())
                     capture(match);return
                 }
             }
@@ -139,11 +145,32 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
         val key="${match.windowId}|${match.activity}"
         rejectedEvents[key]=lastEventAt;claims.release(match)
     }
+    private fun compatCooling(key:String):Boolean {
+        val (count,at)=compatAttempts[key] ?: return false
+        // Claim/busy gates serialize attempts; this only absorbs same-burst re-entry.
+        return count>=4 || SystemClock.elapsedRealtime()-at<800L
+    }
+    private fun recordCompatAttempt(key:String) {
+        val (count,_)=compatAttempts[key] ?: (0 to 0L)
+        compatAttempts[key]=(count+1) to SystemClock.elapsedRealtime()
+    }
+    /** A compat frame without a completed payment releases the window for a later
+     *  result state (cashier -> success often reuses the same Activity) while the
+     *  bounded attempt budget prevents any quiet page from becoming a polling loop. */
+    fun compatFailed(match:PaymentMatch) {
+        if(!match.eventIdentity.startsWith("compat:"))return
+        claims.release(match)
+        rejectedEvents.remove("${match.windowId}|${match.activity}")
+    }
+    private fun detectAuto(page:net.ankio.ledger.core.PaymentPage):PaymentMatch? =
+        visits.detect(page) ?: if(service.ledger.channels.compatOcrEnabled() && Build.VERSION.SDK_INT>=34 &&
+            !compatCooling("${page.windowId}|${page.activity}"))PaymentPageDetector.compatMatch(page) else null
     suspend fun readMatch():PaymentMatch?=readLock.withLock {
         if(!ready())return@withLock null
         val result=readPage()
-        val match=result.value?.takeIf { service.ledger.channels.autoAllowed(it.packageName) }?.let(visits::detect)
-        val reason=if(match!=null)"matched" else "not_completed_single_payment:${result.outcome}"
+        val match=result.value?.takeIf { service.ledger.channels.autoAllowed(it.packageName) }?.let(::detectAuto)
+        val reason=if(match!=null)if(match.eventIdentity.startsWith("compat:"))"matched_compat" else "matched"
+            else "not_completed_single_payment:${result.outcome}"
         observation=JSONObject().put("activity",match?.activity?:lastActivity).put("package",match?.packageName.orEmpty())
             .put("outcome",reason).put("observedAt",System.currentTimeMillis())
         if(reason!=lastReason) { lastReason=reason;service.ledger.executionLog.event("payment_auto","page_probe",reason,diagnostics()) }
@@ -157,13 +184,17 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
     /** Query again at the acquisition boundary. Old matches never authorize a new frame. */
     suspend fun confirms(match:PaymentMatch):Boolean=readLock.withLock {
         val page=readPage(match.packageName,match.windowId,700).value?:return@withLock false
-        visits.detect(page)?.let { it.activity==match.activity && it.signature==match.signature && it.eventIdentity==match.eventIdentity }==true
+        val detected=if(match.eventIdentity.startsWith("compat:"))PaymentPageDetector.compatMatch(page) else visits.detect(page)
+        detected?.let { it.activity==match.activity && it.signature==match.signature && it.eventIdentity==match.eventIdentity }==true
     }
     suspend fun manualCheck(pkg:String,window:Int):CaptureProbeResult<PaymentPage> = readLock.withLock {
         val result=readManualCapturePage { readPage(pkg,window,1_200,automatic=false) }
         val accepted=result.value?.let(CapturePrivacy::manualAllowed)==true
         service.ledger.executionLog.event("ocr","preflight",if(accepted)"accepted" else "blocked",
-            JSONObject().put("package",pkg).put("window",window).put("probeOutcome",result.outcome).put("probe",JSONObject(probeDetails.toString())))
+            JSONObject().put("package",pkg).put("window",window).put("probeOutcome",result.outcome)
+                .put("compatAllowed",result.value?.let(CapturePrivacy::compatOcrAllowed)==true)
+                .put("compatOcr",service.ledger.channels.compatOcrEnabled())
+                .put("probe",JSONObject(probeDetails.toString())))
         result
     }
     /** Distinguish an oversized/slow tree from an actual payment-authentication screen. */
@@ -255,6 +286,6 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
         .put("lastActivity",lastActivity)
         .put("checking",checking).put("checkRequests",checkRequests).put("checkPasses",checkPasses)
         .put("lastEventAgoMs",if(lastEventAt==0L)-1 else SystemClock.elapsedRealtime()-lastEventAt)
-    @Synchronized fun stop() { check?.cancel();check=null;while(checks.tryReceive().isSuccess)Unit;claims.reset();rejectedEvents.clear() }
+    @Synchronized fun stop() { check?.cancel();check=null;while(checks.tryReceive().isSuccess)Unit;claims.reset();rejectedEvents.clear();compatAttempts.clear() }
     override fun close() { stop();checks.close();probe.close();activities.clear();packages.clear() }
 }

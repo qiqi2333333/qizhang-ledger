@@ -38,7 +38,7 @@ class RecognitionTasks(context:Context,private val name:String="recognition.db",
     }
     /** Bounded technical outcomes only; never store credentials, response bodies or bill text here. */
     @Synchronized fun diagnose(id:Long,key:String,value:String) {
-        require(key in setOf("window","window_details","stage","icon","icon_details","trigger","timing","decision","capture_context","payment_identity","engine"))
+        require(key in setOf("window","window_details","stage","icon","icon_details","trigger","timing","decision","capture_context","payment_identity","engine","capture_kind"))
         val json=readableDatabase.rawQuery("SELECT diagnostic FROM tasks WHERE id=?",arrayOf(id.toString())).use {
             if(!it.moveToFirst())return
             JSONObject(it.getString(0))
@@ -113,7 +113,11 @@ class RecognitionTasks(context:Context,private val name:String="recognition.db",
     fun livePaymentAt(id:Long):Long?=readableDatabase.rawQuery("SELECT origin,created_at,diagnostic FROM tasks WHERE id=?",arrayOf(id.toString())).use {
         if(!it.moveToFirst() || !it.getString(0).startsWith("payment_auto:") ||
             net.ankio.ledger.core.PaymentApps.entries.none { entry -> entry.packageName==it.getString(0).substringAfter(':') })return@use null
-        val context=JSONObject(it.getString(2)).optString("capture_context")
+        val diagnostic=JSONObject(it.getString(2))
+        // Compat OCR has no native success-text gate: its OCR text must prove a completed
+        // payment instead of falling back to a prominent header amount.
+        if(diagnostic.optString("capture_kind")=="compat_ocr")return@use null
+        val context=diagnostic.optString("capture_context")
         if(!context.startsWith("payment_success_result:"))return@use null
         context.substringAfter(':').toLongOrNull()?.takeIf { at -> at in it.getLong(1)..(it.getLong(1)+15_000) }
     }

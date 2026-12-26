@@ -192,9 +192,9 @@ class LocalOcrBillParserTest {
 
     @Test fun transferPromptAndLongCompanyMerchantAreCleaned() {
         // 微信转账页的「待XX确认收款」是催收话术，不应成为商户名。
-        val transfer = parse("转账成功", "待电信2604补石振确认收款", "转账金额：28.00元", "转账时间：2026年12月21日 12:48:44", expenseOnly = true)
+        val transfer = parse("转账成功", "待测试收款人确认收款", "转账金额：28.00元", "转账时间：2026年12月21日 12:48:44", expenseOnly = true)
         assertNotNull(transfer)
-        assertEquals("电信2604补石振", transfer!!.merchant)
+        assertEquals("测试收款人", transfer!!.merchant)
         // 过长公司名去掉冗余尾巴，短公司名保持完整。
         val company = LocalOcrBillParser.parse(listOf(
             line("无锡小净共享网络科技有限公司", 200, 330, 420), line("-2.50", 300, 440, 240, 90),
@@ -202,6 +202,34 @@ class LocalOcrBillParserTest {
             900, 1800, now, now, expenseOnly = true, origin = "manual:shake")!!
         assertTrue(company.merchant, company.merchant.length <= 14)
         assertFalse(company.merchant, company.merchant.contains("有限公司"))
+    }
+
+    @Test fun transferCounterpartyRealNameRemarkIsNeverRecordedAsMerchant() {
+        val bill = LocalOcrBillParser.parse(listOf(
+            line("转账成功", 420, 130, 200, 52),
+            line("示例备注(**某)", 380, 320, 280, 44),
+            line("¥0.01", 360, 470, 320, 82),
+            line("转账金额：¥0.01", 80, 620, 360, 40),
+            line("转账时间：2026年12月26日 23:54:10", 80, 700, 500, 40),
+        ), 1080, 2400, now, expenseOnly = true, origin = PaymentApps.WECHAT)!!
+        assertEquals("微信转账", bill.merchant)
+        assertEquals(1L, bill.amountCents)
+        assertEquals(Direction.EXPENSE, bill.direction)
+        assertTrue(bill.reason, bill.reliable)
+        // A generic contact prompt without a masked real name keeps its existing behavior.
+        val plain = parse("转账成功", "待测试收款人确认收款", "转账金额：¥0.01", expenseOnly = true)!!
+        assertEquals("测试收款人", plain.merchant)
+    }
+
+    @Test fun paymentConfirmationPagesNeverPostWithoutCompletedSuccessEvidence() {
+        val confirmation = arrayOf("确认支付", "立即支付", "示例备注(**某", "¥0.01", "转账金额：¥0.01", "零钱")
+        assertNull(parse(*confirmation, expenseOnly = true))
+        assertNull(parse(*confirmation, live = true, expenseOnly = true))
+        // Compat OCR has no native live gate: an awaiting-receipt page without a
+        // completed-payment phrase must not fall back to the prominent amount.
+        assertNull(parse("示例备注(**某", "¥0.01", "转账金额：¥0.01", "等待对方收款", expenseOnly = true))
+        // Even when a transaction header is present, confirm buttons block the bill.
+        assertNull(parse("支付成功", "确认支付", "付款金额：¥0.01", "合成商户", live = true, expenseOnly = true))
     }
 
     @Test fun meaningfulProductDescriptionIsKeptButOrderNumbersAreIgnored() {

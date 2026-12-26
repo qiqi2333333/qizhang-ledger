@@ -17,7 +17,7 @@ object LocalOcrBillParser {
     private val number = Regex("(?<![0-9.])([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(\\.[0-9]{1,2})?(?![0-9.])")
     private val paid = Regex("支付成功|付款成功|转账成功|交易成功|扣款成功|成功扣款|已支付|已付款")
     private val received = Regex("收款成功|收款到账|已收款|已收钱|已到账|收入")
-    private val pending = Regex("请输入.*密码|输入支付密码|指纹验证|面容验证|待付款|待支付|未支付|未付款|支付中|付款中|交易关闭|支付失败|付款失败|交易失败|已取消|转账中")
+    private val pending = Regex("请输入.*密码|输入支付密码|指纹验证|面容验证|确认支付|确认付款|立即支付|立即付款|待付款|待支付|未支付|未付款|支付中|付款中|交易关闭|支付失败|付款失败|交易失败|已取消|转账中")
     private val amountLabel = Regex("^(?:实付款|实付金额|实付(?!价)|实际支付|付款金额|支付金额|转账金额|交易金额|支出金额|收款金额|到账金额|收入金额|金额)[：:]?")
     private val orderPaidTotal = Regex("^(?:实付款|实付金额|实际支付)[：:]?")
     private val manualTotal = Regex("^(?:实付款|实付金额|实际支付|实付(?!价)|合计|成交价(?:[（(]已到达卖家账[户戶][）)])?)[：:]?")
@@ -73,6 +73,9 @@ object LocalOcrBillParser {
     private val awaitingReceiptName = Regex("^待(.+?)确认收款$|^等待(.+?)(?:收款|确认)$|^转账[-—]?转给(.+)$|^转账给(.+)$")
     // OCR 常把「转给」误读为「计算/转给」，金额类前缀不属于对方名称。
     private val recipientNoise = Regex("^(?:计算|转给|转帐给|转账给|付给|支付给)")
+    // 微信转账/收款页会在对方备注后附带脱敏实名（如「示例备注(**某)」）。这类实名备注
+    // 不属于账单商户信息，不应进入账本；转账页回退为通用商户名。
+    private val maskedRealName = Regex("[（(]\\s*\\*+[^）)]*[）)]?|\\*{2,}[^\\s)）]*[）)]?")
     private val corporateSuffix = Regex("(?:有限(?:责任)?公司|股份有限公司|集团有限公司|科技有限公司|网络科技有限公司|信息技术有限公司)$")
     private val productNoise = Regex("^(?:美团订单|订单号|交易单号|商户单号|订单编号)[-—:]?[0-9A-Za-z_-]{6,}$")
     private val medicalCategory = Regex("医院|药房|药店|医疗")
@@ -142,7 +145,7 @@ object LocalOcrBillParser {
         }
         if (expenseOnly && (direction == Direction.INCOME || isRefund)) return null
         val reasons = mutableListOf<String>()
-        val merchant = merchant(clean, header, width, height).ifBlank {
+        val merchant = merchant(clean, header, width, height, origin).ifBlank {
             when(origin.substringAfter(':')) {
                 PaymentApps.TAOBAO -> "淘宝支出"
                 PaymentApps.WECHAT -> if(direction==Direction.INCOME)"微信收入" else "微信支出"
@@ -303,7 +306,17 @@ object LocalOcrBillParser {
         return prominent.maxBy { it.third }.let { it.first to it.second }
     }
 
-    private fun merchant(lines: List<LocalOcrLine>, header: Pair<LocalOcrLine, Long>?, width: Int, height: Int): String {
+    private fun merchant(lines: List<LocalOcrLine>, header: Pair<LocalOcrLine, Long>?, width: Int, height: Int, origin: String): String {
+        val name = rawMerchant(lines, header, width, height)
+        if (name.isNotBlank() && maskedRealName.containsMatchIn(name)) {
+            val text = lines.joinToString("\n") { it.text }
+            val wechat = origin.substringAfter(':') == PaymentApps.WECHAT || wechatProvider.containsMatchIn(text)
+            return if (wechat) "微信转账" else "转账"
+        }
+        return name
+    }
+
+    private fun rawMerchant(lines: List<LocalOcrLine>, header: Pair<LocalOcrLine, Long>?, width: Int, height: Int): String {
         // 转账/收款页：「微信转账」是通用通道词，不是商户；优先取「待XX确认收款」中的对方名称。
         lines.firstOrNull { awaitingReceiptName.matches(it.text.trim()) }?.let { row ->
             val name = cleanMerchant(row.text.trim())
@@ -380,8 +393,10 @@ object LocalOcrBillParser {
         width: Int,
         height: Int,
     ): ParsedBill {
-        val sender = cleanMerchant(title.text.replace(" ", "").removeSuffix("的红包"))
+        val rawSender = cleanMerchant(title.text.replace(" ", "").removeSuffix("的红包"))
             .trim('：', ':', '-', '—', '.', '。')
+        val sender = maskedRealName.replace(rawSender, "").trim('：', ':', '-', '—', '.', '。')
+            .ifBlank { "微信红包" }
         val merchant = if (received) sender.ifBlank { "微信红包" } else "发出红包"
         val amount = if (received) {
             headerAmount(lines, width, height)?.second

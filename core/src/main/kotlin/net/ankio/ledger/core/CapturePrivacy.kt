@@ -13,7 +13,10 @@ object CapturePrivacy {
     // WeChat 8.0.55+ obfuscates accessibility node text on many payment surfaces.
     // Only payment-flow activities are candidates for the opt-in local OCR fallback;
     // chat, launcher and password/verification surfaces can never enter it.
-    private val wechatCompatActivity = Regex("wallet|remittance|luckymoney|uipagefragment|\\.pay\\.|paydesk|kinda",RegexOption.IGNORE_CASE)
+    // Recent WeChat bill details (e.g. 8.0.8x) render inside a shared WebView container
+    // that exposes a single empty accessibility node. It is allowed ONLY through the
+    // explicit opt-in compat branch, never as an implicitly readable bill activity.
+    private val wechatCompatActivity = Regex("wallet|remittance|luckymoney|uipagefragment|\\.pay\\.|paydesk|kinda|wxaliteapp(?:transparent)?liteui|plugin\\.webview\\.ui\\.tools\\.MMWebViewUI",RegexOption.IGNORE_CASE)
     private val alipayCompatActivity = Regex("cashier|payresult|transfer|\\.msp\\.|\\.pay\\.",RegexOption.IGNORE_CASE)
 
     fun sensitive(page:PaymentPage):Boolean = page.editable || sensitiveActivity.containsMatchIn(page.activity) ||
@@ -32,6 +35,27 @@ object CapturePrivacy {
         return when(page.packageName) {
             PaymentApps.WECHAT -> wechatCompatActivity.containsMatchIn(page.activity)
             PaymentApps.ALIPAY -> alipayCompatActivity.containsMatchIn(page.activity)
+            else -> false
+        }
+    }
+
+    // Automatic compat OCR has no user gesture to vouch for the page. Only known
+    // completed-result surfaces qualify; transfer amount inputs, history pages and
+    // generic WebView containers stay manual-shake only. The OCR text must still
+    // prove a completed payment before any record is created.
+    private val wechatAutoCompatResults = setOf(
+        "com.tencent.mm.plugin.remittance.ui.RemittanceResultNewUI",
+        "com.tencent.mm.plugin.wallet.pay.ui.WalletPayUI",
+        "com.tencent.mm.framework.app.UIPageFragmentActivity",
+        "com.tencent.mm.plugin.lite.ui.WxaLiteAppTransparentLiteUI",
+        "com.tencent.mm.plugin.lite.ui.WxaLiteAppLiteUI",
+    )
+
+    fun autoCompatOcrAllowed(page:PaymentPage):Boolean {
+        if(!compatOcrAllowed(page))return false
+        return when(page.packageName) {
+            PaymentApps.WECHAT -> page.activity in wechatAutoCompatResults
+            PaymentApps.ALIPAY -> true
             else -> false
         }
     }

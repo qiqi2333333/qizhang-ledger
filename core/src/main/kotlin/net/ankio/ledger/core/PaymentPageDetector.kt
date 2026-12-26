@@ -96,6 +96,18 @@ object PaymentPageDetector {
         else texts.getOrNull(index + 1)?.takeIf(idPattern::matches)
     }
 
+    /** Identity for accessibility-obfuscated payment result windows. Text-free pages
+     *  cannot pass [detect]; the decoded screenshot still has to prove a completed
+     *  payment before any record is created, and no native amount-only shortcut is
+     *  allowed for these captures. */
+    fun compatMatch(page: PaymentPage): PaymentMatch? {
+        if (!CapturePrivacy.autoCompatOcrAllowed(page) || historyActivity.containsMatchIn(page.activity)) return null
+        val canonical = "${page.packageName}|compat:${page.windowId}|${page.activity}"
+        val signature = "compat:" + java.security.MessageDigest.getInstance("SHA-256")
+            .digest(canonical.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+        return PaymentMatch(signature, null, page.packageName, page.windowId, page.activity, signature)
+    }
+
     private fun match(page: PaymentPage, texts: List<String>, transaction: String?, amountCents: Long, visitId: String?): PaymentMatch {
         val canonical = if (transaction != null) "${page.packageName}|transaction:$transaction" else {
             val content = texts.filterNot { clockText.matches(it) }.sorted().joinToString("|")

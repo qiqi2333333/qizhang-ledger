@@ -680,13 +680,13 @@ class MainActivity : Activity() {
             "最近成功识别  ·  "+java.text.SimpleDateFormat("MM-dd HH:mm",java.util.Locale.ROOT).format(java.util.Date(successfulAt)),13,MintDialog.MUTED).apply { setPadding(0,sheet.dp(10),0,0) })
         val compat=ledger.channels.compatOcrEnabled()
         sheet.content.addView(sheet.text(
-            if(compat)"新版微信兼容已开启：主动摇一摇时，对已确认的账单窗口使用本机 OCR 识别，不上传。"
-            else "微信 8.0.55 及以上可能屏蔽无障碍文字；若提示「页面暂不可读」，可开启兼容模式，仅对主动摇一摇的账单窗口做本机 OCR。",
+            if(compat)"新版微信兼容已开启（默认）：自动识别仅在支付结果窗口（转账、扫码付款等）遇到无文字页面时使用本机 OCR，识别出成功状态与唯一金额后才入账，不上传。"
+            else "新版微信兼容已关闭；开启后，支付结果窗口在无法读取文字时将自动使用本机 OCR 识别，不上传。",
             13,MintDialog.MUTED).apply { setPadding(0,sheet.dp(8),0,sheet.dp(10)) })
         sheet.action(if(running)"检查后台运行设置" else "检查识别与运行设置",true) { sheet.dismiss();showBackgroundSetup(false) }
         sheet.action(if(compat)"关闭新版微信兼容" else "开启新版微信兼容") {
             ledger.channels.setCompatOcr(!compat);ledger.changed();sheet.dismiss()
-            message(if(compat)"已关闭新版微信兼容" else "已开启新版微信兼容，请在账单页摇一摇")
+            message(if(compat)"已关闭新版微信兼容" else "已开启新版微信兼容，支付结果页将自动识别")
         }
         if(ledger.channels.permitted(ChannelSettings.Channel.OCR))sheet.action("关闭并撤销识别授权") { sheet.dismiss();revokeChannel("ocr") }
         sheet.show()
@@ -709,7 +709,7 @@ class MainActivity : Activity() {
         if(privacyDialog?.dialog?.isShowing==true)return
         val sheet=MintDialog(this,"隐私与许可","数据仅存本机 · 仅检查更新按需联网 · 免责声明")
         sheet.content.addView(sheet.text("柒账的记账、识别与统计默认完全离线，不注册账号、不含任何统计与埋点。\n\n全部账目、账户、分类、截图与设置只保存在这台设备；卸载或清除应用数据即删除，请主动导出备份。\n\n唯一的联网行为：当你在设置中主动点击「检查更新」时，向 GitHub 公共接口查询最新版本号与更新说明；不上传账本、截图或任何个人信息，不点击则不发起任何网络请求。\n\n识别在本机完成，截图不上传；只检查你主动开启并选择的应用的支付成功页，不读取短信或其他应用通知，不代你操作付款。",14,MintDialog.INK).apply { setPadding(0,0,0,sheet.dp(14)) })
-        val privacyDetails=sheet.text("数据存放\n本应用核心功能不联网、不注册账号、不含任何统计与埋点；仅「检查更新」在你主动点击时访问 GitHub 公开接口获取版本信息，不发送任何本地数据。全部账目、账户、分类、截图与设置都保存在当前设备本地，只存在于这台设备。卸载应用或清除应用数据即删除全部数据，我们没有任何副本，也无法帮你找回。换机不会自动同步，请先导出备份。\n\n权限说明\n网络权限仅用于检查更新（仅访问 GitHub 公开接口，可由「检查更新」页面了解详情）。其余只使用本地能力：本机账本存储；相册或文件选择仅在你主动导入账单截图、导入账单或导出备份时使用；无障碍（页面识别）仅用于你主动开启的支付成功页自动识别与摇一摇截图。自动识别只检查你选择的应用中的前台付款成功页，先确认成功状态与唯一金额并核对当前页面后再截图，识别在本机完成，截图和账本不上传。出现密码、验证、输入框或无法确认的页面会直接跳过，不通过截图猜测结果。不申请悬浮窗权限，不读取短信或其他应用通知，不代你点击、收款或支付。可随时暂停识别、移除所选应用或撤销系统授权。\n\n免责声明\n本应用为个人开发并免费提供，按「现状」提供，不对记账结果的准确性、完整性作出担保。因误操作、设备丢失、卸载重装或存储被清理导致的数据丢失，开发者不承担责任。\n\n应用中的分类、图标与配色为原创绘制；涉及的银行与支付品牌标识仅用于账户识别，权利归各自所有者。若你自行导入图片，请确保拥有相应使用权。\n\n本应用不构成任何财务、税务或投资建议。\n\n许可\n项目代码基于 GPL-3.0-only 开源，允许使用、研究、修改与再分发；分发衍生程序时，须遵守 GPL 的对应源码与许可要求。第三方组件许可见「关于 → 许可与第三方声明」。",14,MintDialog.MUTED).apply { visibility=View.GONE }
+        val privacyDetails=sheet.text("数据存放\n本应用核心功能不联网、不注册账号、不含任何统计与埋点；仅「检查更新」在你主动点击时访问 GitHub 公开接口获取版本信息，不发送任何本地数据。全部账目、账户、分类、截图与设置都保存在当前设备本地，只存在于这台设备。卸载应用或清除应用数据即删除全部数据，我们没有任何副本，也无法帮你找回。换机不会自动同步，请先导出备份。\n\n权限说明\n网络权限仅用于检查更新（仅访问 GitHub 公开接口，可由「检查更新」页面了解详情）。其余只使用本地能力：本机账本存储；相册或文件选择仅在你主动导入账单截图、导入账单或导出备份时使用；无障碍（页面识别）仅用于你主动开启的支付成功页自动识别与摇一摇截图。自动识别只在支付结果窗口触发：可读取文字时先确认成功状态与唯一金额再截图；新版微信隐藏无障碍文字时，会对已确认的支付结果窗口做本机 OCR，只有识别出明确成功状态与唯一金额才入账，识别在本机完成、不上传。出现密码、验证、输入框或无法确认的页面会直接跳过，不通过截图猜测结果。不申请悬浮窗权限，不读取短信或其他应用通知，不代你点击、收款或支付。可随时暂停识别、移除所选应用或撤销系统授权。\n\n免责声明\n本应用为个人开发并免费提供，按「现状」提供，不对记账结果的准确性、完整性作出担保。因误操作、设备丢失、卸载重装或存储被清理导致的数据丢失，开发者不承担责任。\n\n应用中的分类、图标与配色为原创绘制；涉及的银行与支付品牌标识仅用于账户识别，权利归各自所有者。若你自行导入图片，请确保拥有相应使用权。\n\n本应用不构成任何财务、税务或投资建议。\n\n许可\n项目代码基于 GPL-3.0-only 开源，允许使用、研究、修改与再分发；分发衍生程序时，须遵守 GPL 的对应源码与许可要求。第三方组件许可见「关于 → 许可与第三方声明」。",14,MintDialog.MUTED).apply { visibility=View.GONE }
         sheet.content.addView(sheet.button("查看完整说明").apply {
             setOnClickListener {
                 val expanded=privacyDetails.visibility!=View.VISIBLE

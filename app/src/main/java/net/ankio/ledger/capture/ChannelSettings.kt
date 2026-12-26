@@ -24,8 +24,9 @@ class ChannelSettings(private val context: Context) {
     private val automaticGenerations=java.util.concurrent.ConcurrentHashMap<String,Long>()
     fun captureEnabled()=enabled(Channel.OCR) || automaticEnabled()
     fun automaticEnabled()=preferences.getBoolean("automatic_enabled",false)
-    /** Opt-in fallback for WeChat 8.0.55+ accessibility obfuscation: explicit shake only. */
-    fun compatOcrEnabled()=preferences.getBoolean("compat_ocr",false)
+    /** On-device OCR fallback for accessibility-obfuscated payment pages; enabled by default,
+     *  still user-disableable. Only verified payment windows can enter this path. */
+    fun compatOcrEnabled()=preferences.getBoolean("compat_ocr",true)
     @Synchronized fun setCompatOcr(enabled:Boolean) {
         if(compatOcrEnabled()==enabled)return
         preferences.edit().putBoolean("compat_ocr",enabled).apply()

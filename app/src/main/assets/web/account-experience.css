@@ -20,7 +20,7 @@
 #assets .asset-breakdown>div{font-size:11px;color:#656b7c;padding:0 9px}
 #assets .asset-breakdown>div+div{border-left:1px solid #c8cede7a}
 #assets .asset-breakdown b{display:block;color:var(--ink);font-size:16px;margin-top:5px;white-space:nowrap}
-#account-preferences{margin:10px 0;padding:3px 8px;background:var(--surface);border-radius:16px;box-shadow:var(--account-shadow)}
+#account-preferences{margin:10px 0;padding:3px 8px 10px;background:var(--surface);border-radius:16px;box-shadow:var(--account-shadow)}
 #account-preferences h2{font-size:12px;margin:0 0 6px;font-weight:650}
 .preference-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
 .preference-controls button{min-width:0;min-height:48px;padding:0;background:transparent;border-radius:14px;display:flex;align-items:center;font-size:11px;color:#41485b}
