@@ -196,7 +196,12 @@ class LedgerApp : Application() {
     val recognizer by lazy { OcrClient(this) }
     val importer by lazy { ImageImporter(this) }
     val coordinator by lazy { CaptureCoordinator(this) }
-    fun changed() { revision.value = System.nanoTime(); net.ankio.ledger.widget.LedgerWidgets.requestRefresh(this) }
+    val autoExport by lazy { AutoExportManager(this) }
+    fun changed() {
+        revision.value = System.nanoTime()
+        net.ankio.ledger.widget.LedgerWidgets.requestRefresh(this)
+        autoExport.onLedgerChanged()
+    }
 }
 
 val Context.ledger: LedgerApp get() = applicationContext as LedgerApp

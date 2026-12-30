@@ -276,6 +276,21 @@ class LedgerWebBridge(private val activity: MainActivity) {
         onMain { activity.exportBills(format) }
     }
 
+    /** Opt-in local automatic export API; every call is gated by the native switch. */
+    @JavascriptInterface
+    fun autoExportStatus(): String = app.autoExport.status().toString()
+
+    @JavascriptInterface
+    fun autoExportConfig(action: String, value: String): String =
+        app.autoExport.configure(action, value).toString()
+
+    @JavascriptInterface
+    fun autoExportNow(format: String): String {
+        val outcome = app.autoExport.export(format.ifEmpty { null }, net.ankio.ledger.core.AutoExportSpec.Trigger.INTERNAL)
+        if (outcome.ok) onMain { activity.message("已自动导出 ${outcome.rows} 笔账单") }
+        return outcome.toJson().toString()
+    }
+
     @JavascriptInterface
     fun importBills(format:String)=onMain { activity.importBills(format) }
 

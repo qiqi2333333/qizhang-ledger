@@ -140,6 +140,24 @@ tools/                构建期资源处理（Web 资源准备、许可审计等
 
 「我的 → 问题诊断 → 导出诊断包（ZIP）」会生成 `柒账-yyyyMMdd-HHmmss.zip`，包含 `manifest.json`（`format=qizhang-diagnostics-bundle`、`schema=1`、文件清单与 SHA-256）、`issues.json`（自动问题分析）、`summary.json`、`device.json`、`permissions.json`、`channels.json`、`data.json`、`events.json`、`errors.json`、`attempts.json` 与 `README.txt`。诊断包不含账单明细、账户名、截图或密钥。
 
+## 自动导出接口（默认关闭）
+
+「我的 → 账单导入与导出 → 自动导出设置」提供本机自动导出能力，供定时备份或本地自动化流程读取账单 CSV。该能力**默认完全关闭**，开启后也只写入本机 `Download/柒账/自动导出/`（通过 MediaStore 原子发布，无需存储权限），不联网、不上传账单。
+
+- 格式：`general`（通用）/ `qianji`（钱迹）/ `alipay`（支付宝）/ `wechat`（微信），与手动导出共用同一套 `LedgerCsvExport` 实现。
+- 频率：不定时 / 每日 03:00（本地闹钟）/ 账单变动后（5 分钟节流）；自动清理旧文件，仅保留最近 3–30 份（默认 7）。
+- 外部触发：需额外打开「允许外部触发」，且仅接受显式组件广播，不响应隐式广播：
+
+```bash
+# 触发一次导出（--es format 可选：general / qianji / alipay / wechat）
+adb shell am broadcast -n com.qizhang.ledger/.data.AutoExportReceiver --es format general
+
+# 查询导出状态（只读，不包含账单内容；关闭时隐藏上次导出元数据）
+adb shell content query --uri content://com.qizhang.ledger.auto_export/status
+```
+
+状态查询也支持 `content call --uri content://com.qizhang.ledger.auto_export/status --method status`。外部调用方拿不到账单内容，只能通过下载目录读取自己触发生成的 CSV；关闭总开关后所有触发方式（含定时、账单变动与外部广播）一律拒绝。
+
 ## 隐私
 
 - 记账、识别、统计与备份默认完全离线：不联网即可使用，不注册账号、无第三方统计或埋点。
