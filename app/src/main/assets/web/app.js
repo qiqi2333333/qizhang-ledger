@@ -615,13 +615,13 @@ function showAutoExportSettings(){
  const last=state.lastSuccessAt?new Date(state.lastSuccessAt).toLocaleString('zh-CN'):'尚未导出';
  const status=state.enabled?`上次成功：${escapeText(last)}${state.lastFile?` · ${escapeText(state.lastFile)}（${state.lastRows} 笔）`:''}${state.lastError?` · 最近错误：${escapeText(state.lastError)}`:''}`:'自动导出已关闭，不会写入文件，也不会响应外部调用。';
  showSheet('自动导出设置',
-  `<p class="sheet-copy">开启后自动导出 CSV 至本机「下载 / 柒账 / 自动导出」，无需手动选择保存位置；全程离线、不上传。外部程序调用需另外开启「允许外部触发」，默认关闭。</p>`+
+  `<p class="sheet-copy">开启后自动导出 CSV 至本机「下载 / 柒账 / 自动导出」，无需手动选择保存位置；全程离线、不上传。外部程序调用需另外开启「允许外部触发」，默认关闭。下载目录中的 CSV 含完整账单，请妥善保管。</p>`+
   `<div class="pref-list">`+
    toggle('auto-export-enabled','启用自动导出','仅写入本机下载目录，默认关闭',state.enabled)+
-   toggle('auto-export-external','允许外部触发','允许本机自动化或 ADB 通过显式广播触发',state.externalEnabled)+
+   toggle('auto-export-external','允许外部触发','需先开启总开关。允许已授权 ADB 和具备系统调试权限的工具请求完整 CSV 并查询状态',state.externalEnabled)+
   `</div>`+
   `<div class="pref-default"><div class="pref-default-label"><b>导出格式</b><small>与账单导出中的 CSV 格式一致</small></div>${seg('auto-format',[['general','通用'],['qianji','钱迹'],['alipay','支付宝'],['wechat','微信']],state.format)}</div>`+
-  `<div class="pref-default"><div class="pref-default-label"><b>自动频率</b><small>按本地时间触发，账单变动后导出带 5 分钟节流</small></div>${seg('auto-schedule',[['none','不定时'],['daily','每日 03:00'],['on_change','账单变动后']],state.schedule)}</div>`+
+  `<div class="pref-default"><div class="pref-default-label"><b>自动频率</b><small>按本地时间触发，账单变动后导出带 5 分钟节流</small></div>${seg('auto-schedule',[['none','不定时'],['daily','每日约 03:00'],['on_change','账单变动后']],state.schedule)}</div>`+
   `<div class="pref-default"><div class="pref-default-label"><b>保留份数</b><small>自动清理较旧的自动导出文件</small></div>${seg('auto-retention',[['3','3 份'],['7','7 份'],['14','14 份'],['30','30 份']],String(state.retention))}</div>`+
   `<div class="io-group-label">状态</div><p class="sheet-copy">${status}</p>`+
   `<button type="button" class="sheet-row" id="auto-export-now"><span><b>立即导出一次</b><small>按当前设置写入一份 CSV</small></span><span aria-hidden="true">›</span></button>`);

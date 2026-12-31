@@ -17,13 +17,18 @@ object AutoExportSpec {
     /** Internal alarm broadcast used by the daily scheduler. */
     const val ACTION_SCHEDULE = "com.qizhang.ledger.action.AUTO_EXPORT_SCHEDULE"
     const val EXTRA_FORMAT = "format"
-    const val EXTRA_TRIGGER = "trigger"
+    const val ACTION_CHANGE = "com.qizhang.ledger.action.AUTO_EXPORT_CHANGE"
+    const val EXTRA_REQUEST = "request_id"
+    fun validRequestId(value: String) = value.isEmpty() || (value.length == 32 && value.all { it in "0123456789abcdef" })
+    fun nextChangeAt(now: Long, lastAttempt: Long): Long =
+        if (lastAttempt <= 0 || lastAttempt > now) now else maxOf(now, lastAttempt + ON_CHANGE_THROTTLE_MS)
+
     const val AUTHORITY = "com.qizhang.ledger.auto_export"
     /** MediaStore RELATIVE_PATH (without the leading volume name). */
     const val DIRECTORY = "Download/柒账/自动导出"
     const val NAME_PREFIX = "柒账-自动导出-"
     const val DEFAULT_RETENTION = 7
-    const val MIN_RETENTION = 1
+    const val MIN_RETENTION = 3
     const val MAX_RETENTION = 30
     const val DAILY_INTERVAL_MS = 24L * 60 * 60 * 1000
     const val ON_CHANGE_THROTTLE_MS = 5L * 60 * 1000
@@ -84,7 +89,7 @@ object AutoExportSpec {
 
     fun sanitizeRetention(value: Int): Int = value.coerceIn(MIN_RETENTION, MAX_RETENTION)
 
-    /** No caller-supplied text enters the file name; lexicographic order equals chronological order. */
+    /** No caller-supplied text enters the file name; the timestamp is sortable within each format. */
     fun fileName(format: Format, timestampMillis: Long): String {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date(timestampMillis))
         val millis = String.format(Locale.ROOT, "%03d", timestampMillis % 1000)
@@ -92,21 +97,21 @@ object AutoExportSpec {
     }
 
     /** Returns null for malformed/unknown parameters instead of silently falling back. */
-    fun parseRequest(format: String?, trigger: String?): Request? {
+    fun parseRequest(format: String?, trigger: String?, fallback: Format = Format.GENERAL): Request? {
         if (format != null && format.length > MAX_PARAM_LENGTH) return null
         if (trigger != null && trigger.length > MAX_PARAM_LENGTH) return null
-        val parsedFormat = if (format.isNullOrEmpty()) Format.GENERAL else Format.find(format) ?: return null
+        val parsedFormat = if (format.isNullOrEmpty()) fallback else Format.find(format) ?: return null
         val parsedTrigger = if (trigger.isNullOrEmpty()) Trigger.INTERNAL else Trigger.find(trigger) ?: return null
         return Request(parsedFormat, parsedTrigger)
     }
 
-    private val autoName = Regex("^${Regex.escape(NAME_PREFIX)}.+?-(\\d{8}-\\d{6}-\\d{3})\\.csv$")
+    private val autoName = Regex("^${Regex.escape(NAME_PREFIX)}(?:通用|钱迹|支付宝|微信)-(\\d{8}-\\d{6}-\\d{3})\\.csv$")
 
     /** Names to delete when keeping only the newest [keep] automatic export files. */
     fun expiredNames(names: List<String>, keep: Int = DEFAULT_RETENTION): List<String> {
         val bounded = sanitizeRetention(keep)
         return names.asSequence()
-            .filter { it.startsWith(NAME_PREFIX) && it.endsWith(".csv") }
+            .filter { autoName.matches(it) }.distinct()
             .sortedWith(compareByDescending<String> { autoName.matchEntire(it)?.groupValues?.get(1) ?: "" }.thenByDescending { it })
             .drop(bounded)
             .toList()

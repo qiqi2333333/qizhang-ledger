@@ -4,7 +4,6 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.provider.MediaStore
 import kotlinx.coroutines.launch
 import net.ankio.ledger.core.AutoExportSpec
@@ -21,9 +20,15 @@ import java.util.Calendar
  * `Download/柒账/自动导出`, so no storage permission, background network access or file
  * picker is involved. All triggers are denied until the user enables the feature.
  */
-class AutoExportManager(private val context: Context) {
+class AutoExportManager internal constructor(
+    private val context: Context,
+    private val testRows: (() -> List<LedgerRecord>)? = null,
+) {
+    private val isolatedId = testRows?.let { java.util.UUID.randomUUID().toString() }
+    internal val prefName = if (isolatedId == null) "qizhang.auto_export" else "qizhang.auto_export.test.$isolatedId"
+    internal val subdir = if (isolatedId == null) "柒账/自动导出" else "柒账/自动导出测试/$isolatedId"
     private val app get() = context.applicationContext.ledger
-    private val prefs = context.applicationContext.getSharedPreferences("qizhang.auto_export", Context.MODE_PRIVATE)
+    private val prefs = context.applicationContext.getSharedPreferences(prefName, Context.MODE_PRIVATE)
 
     data class Outcome(
         val ok: Boolean,
@@ -60,12 +65,39 @@ class AutoExportManager(private val context: Context) {
             .put("format", cfg.format.key)
             .put("schedule", cfg.schedule.key)
             .put("retention", cfg.retention)
-            .put("directory", AutoExportSpec.DIRECTORY)
+            .put("directory", "Download/$subdir")
+            .put("requestId", prefs.getString("request_id", ""))
+            .put("lastSha256", prefs.getString("last_sha256", ""))
+            .put("lastFormat", prefs.getString("last_format", ""))
             .put("lastSuccessAt", prefs.getLong("last_success_at", 0L))
             .put("lastFile", prefs.getString("last_file", null))
             .put("lastRows", prefs.getInt("last_rows", 0))
             .put("lastTrigger", prefs.getString("last_trigger", null))
             .put("lastError", prefs.getString("last_error", null))
+    }
+
+    /**
+     * The desktop waits for its own export. Local exports must never overwrite that receipt.
+     * Reading one preferences snapshot keeps polling independent of long CSV writes.
+     */
+    internal fun externalStatus(): JSONObject {
+        val state = prefs.all
+        val enabled = state["enabled"] == true
+        val allowed = enabled && state["external_enabled"] == true
+        val result = JSONObject().put("enabled", enabled).put("externalEnabled", allowed)
+        if (!allowed) return result
+        return result
+            .put("directory", "Download/$subdir")
+            .put("format", AutoExportSpec.Format.fromKey(state["format"] as? String).key)
+            .put("schedule", AutoExportSpec.Schedule.fromKey(state["schedule"] as? String).key)
+            .put("retention", AutoExportSpec.sanitizeRetention(state["retention"] as? Int ?: AutoExportSpec.DEFAULT_RETENTION))
+            .put("requestId", state["receipt_id"] ?: "")
+            .put("lastSuccessAt", state["receipt_time"] ?: 0L)
+            .put("lastFile", state["receipt_file"] ?: "")
+            .put("lastRows", state["receipt_rows"] ?: 0)
+            .put("lastFormat", state["receipt_format"] ?: "")
+            .put("lastSha256", state["receipt_sha256"] ?: "")
+            .put("lastError", state["receipt_error"] ?: "")
     }
 
     /** Applies one setting from the settings sheet and re-schedules the daily alarm if needed. */
@@ -76,9 +108,19 @@ class AutoExportManager(private val context: Context) {
                 val enabled = value == "1" || value.equals("true", ignoreCase = true)
                 val disabled = value == "0" || value.equals("false", ignoreCase = true)
                 check(enabled || disabled) { "开关值无效" }
-                prefs.edit().putBoolean(action, enabled).apply()
-                if (action == "externalEnabled" && enabled) prefs.edit().putBoolean("enabled", true).apply()
-                if (action == "enabled" && !enabled) prefs.edit().putBoolean("external_enabled", false).apply()
+                val edit = prefs.edit()
+                if (action == "externalEnabled") {
+                    check(!enabled || prefs.getBoolean("enabled", false)) { "请先启用自动导出" }
+                    edit.putBoolean("external_enabled", enabled)
+                } else {
+                    edit.putBoolean("enabled", enabled)
+                    if (!enabled) edit.putBoolean("external_enabled", false)
+                }
+                if (!enabled) {
+                    edit.remove("receipt_id").remove("receipt_time").remove("receipt_file")
+                        .remove("receipt_rows").remove("receipt_format").remove("receipt_sha256").remove("receipt_error")
+                }
+                edit.remove("externalEnabled").remove("request_id").apply()
             }
             "format" -> {
                 val format = AutoExportSpec.Format.find(value) ?: error("不支持的自动导出格式")
@@ -100,60 +142,135 @@ class AutoExportManager(private val context: Context) {
         JSONObject().put("ok", false).put("error", error.message ?: "自动导出设置失败")
     }
 
-    /** One export request. Never throws; the result is always returned as a JSON object. */
+    /** All calls are serialized. A remote completion is associated with one caller-supplied nonce. */
     @Synchronized
-    fun export(format: String? = null, trigger: AutoExportSpec.Trigger = AutoExportSpec.Trigger.INTERNAL): Outcome {
-        val request = AutoExportSpec.parseRequest(format, trigger.key)
-            ?: return denied("自动导出参数无效")
+    fun export(
+        format: String? = null,
+        trigger: AutoExportSpec.Trigger = AutoExportSpec.Trigger.INTERNAL,
+        requestId: String = "",
+    ): Outcome {
         val cfg = config()
-        if (!cfg.allows(request.trigger)) return denied("自动导出未开启或未授权该触发方式")
+        if (!cfg.allows(trigger)) return Outcome(false, error = "自动导出未开启或未授权该触发方式")
+        if (!AutoExportSpec.validRequestId(requestId) || (requestId.isNotEmpty() && trigger != AutoExportSpec.Trigger.EXTERNAL))
+            return Outcome(false, error = "请求编号无效")
+        val request = AutoExportSpec.parseRequest(format, trigger.key, cfg.format)
+            ?: return Outcome(false, error = "自动导出参数无效")
         val now = System.currentTimeMillis()
-        prefs.edit().putLong("last_attempt_at", now).apply()
-
         val selected = request.format
-        val temporary = File.createTempFile("qizhang-auto-export-", ".tmp", context.cacheDir)
+        var temporary: File? = null
         return try {
-            val rows = temporary.outputStream().use { output ->
-                synchronized(app.store) { LedgerCsvExport.write(app.store.all(), selected.toCsvFormat(), output) }
+            val file = File.createTempFile("qizhang-auto-export-", ".tmp", context.cacheDir)
+            temporary = file
+            val rowsToWrite = testRows?.invoke() ?: app.store.let { store ->
+                synchronized(store) { store.all() }
             }
-            var lastStamp = prefs.getLong("last_filename_stamp", 0L)
-            val stamp = maxOf(now, lastStamp + 1)
+            val hash = java.security.MessageDigest.getInstance("SHA-256")
+            val rows = java.security.DigestOutputStream(file.outputStream(), hash).use { output ->
+                LedgerCsvExport.write(rowsToWrite, selected.toCsvFormat(), output)
+            }
+            val checksum = hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+            // changed() is also used for screen refreshes. Do not rotate identical snapshots.
+            if (trigger == AutoExportSpec.Trigger.ON_CHANGE &&
+                checksum == prefs.getString("last_sha256", null) && prefs.getString("last_error", null) == null) {
+                finishChange(now)
+                return Outcome(true, rows, prefs.getString("last_file", null))
+            }
+            val stamp = maxOf(now, prefs.getLong("last_filename_stamp", 0L) + 1)
             val name = AutoExportSpec.fileName(selected, stamp)
-            LocalExportFile.publish(context, temporary, name, "text/csv", subdir = "柒账/自动导出")
-            runCatching { cleanup(cfg.retention) }
-            prefs.edit()
+            LocalExportFile.publish(context, file, name, "text/csv", subdir = subdir, requireExactName = true)
+            val completed = System.currentTimeMillis()
+            val edit = prefs.edit()
                 .putLong("last_filename_stamp", stamp)
-                .putLong("last_success_at", now)
+                .putLong("last_success_at", completed)
                 .putString("last_file", name)
+                .putString("last_format", selected.key)
+                .putString("last_sha256", checksum)
+                .putString("request_id", requestId)
                 .putInt("last_rows", rows)
                 .putString("last_trigger", trigger.key)
                 .remove("last_error")
-                .apply()
+            if (trigger == AutoExportSpec.Trigger.EXTERNAL) {
+                edit.putString("receipt_id", requestId).putLong("receipt_time", completed)
+                    .putString("receipt_file", name).putInt("receipt_rows", rows)
+                    .putString("receipt_format", selected.key).putString("receipt_sha256", checksum)
+                    .remove("receipt_error")
+            }
+            edit.apply()
+            if (trigger == AutoExportSpec.Trigger.ON_CHANGE) finishChange(now)
+            runCatching { cleanup(cfg.retention) }
             Outcome(true, rows, name)
         } catch (error: Exception) {
-            ErrorLog.record(context, "auto_export", error)
-            prefs.edit().putString("last_error", "${error.javaClass.name}: ${error.message.orEmpty()}".take(400)).apply()
-            Outcome(false, error = error.message ?: "自动导出失败")
+            if (testRows == null) runCatching { ErrorLog.record(context, "auto_export", error) }
+            val edit = prefs.edit().putString("last_error", "导出失败，请检查本机空间和账单数据")
+                .putString("request_id", requestId)
+            if (trigger == AutoExportSpec.Trigger.EXTERNAL) {
+                edit.putString("receipt_id", requestId).putString("receipt_error", "failed")
+                    .remove("receipt_time").remove("receipt_file").remove("receipt_rows")
+                    .remove("receipt_format").remove("receipt_sha256")
+            }
+            edit.apply()
+            if (trigger == AutoExportSpec.Trigger.ON_CHANGE) {
+                prefs.edit().putLong("change_due", now + AutoExportSpec.ON_CHANGE_THROTTLE_MS).apply()
+                runCatching { scheduleChange() }
+            }
+            Outcome(false, error = "导出失败，请检查本机空间和账单数据")
         } finally {
-            temporary.delete()
+            temporary?.delete()
         }
     }
 
-    /** Called after ledger mutations; only fires for the on-change schedule and is throttled. */
-    fun onLedgerChanged() {
-        val cfg = config()
-        if (!cfg.allows(AutoExportSpec.Trigger.ON_CHANGE)) return
-        val now = System.currentTimeMillis()
-        if (now - prefs.getLong("last_attempt_at", 0L) < AutoExportSpec.ON_CHANGE_THROTTLE_MS) return
-        app.scope.launch { export(trigger = AutoExportSpec.Trigger.ON_CHANGE) }
+    private fun finishChange(now: Long) {
+        prefs.edit().putLong("last_change_at", now).remove("change_due").apply()
     }
 
-    /** Aligns the local daily alarm with the current configuration. */
+    /** The first change schedules one alarm. Later changes share that deadline and the latest snapshot. */
+    fun onLedgerChanged() {
+        if (!prefs.getBoolean("enabled", false) || prefs.getString("schedule", "") != "on_change") return
+        app.scope.launch { enqueueChange() }
+    }
+
+    @Synchronized
+    internal fun enqueueChange() {
+        if (!config().allows(AutoExportSpec.Trigger.ON_CHANGE)) return
+        if (prefs.getLong("change_due", 0L) != 0L) return
+        val now = System.currentTimeMillis()
+        val due = AutoExportSpec.nextChangeAt(now, prefs.getLong("last_change_at", 0L))
+        prefs.edit().putLong("change_due", due).apply()
+        if (due <= now) runPendingChange() else scheduleChange()
+    }
+
+    @Synchronized
+    internal fun runPendingChange() {
+        val due = prefs.getLong("change_due", 0L)
+        if (due == 0L || !config().allows(AutoExportSpec.Trigger.ON_CHANGE)) return
+        if (due > System.currentTimeMillis()) { scheduleChange(); return }
+        export(trigger = AutoExportSpec.Trigger.ON_CHANGE)
+    }
+
+    private fun scheduleChange() {
+        if (testRows != null) return
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pending = scheduleIntent(AutoExportSpec.ACTION_CHANGE, 1002)
+        val now = System.currentTimeMillis()
+        val due = prefs.getLong("change_due", 0L)
+        if (due == 0L || !config().allows(AutoExportSpec.Trigger.ON_CHANGE)) {
+            manager.cancel(pending)
+        } else {
+            val at = due.coerceIn(now, now + AutoExportSpec.ON_CHANGE_THROTTLE_MS)
+            if (at != due) prefs.edit().putLong("change_due", at).apply()
+            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+        }
+    }
+
+    /** Re-arm only on opt-in, settings changes, reboot, package replacement or clock changes. */
     @Synchronized
     fun syncScheduler() {
-        val pending = scheduleIntent()
-        val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val cfg = config()
+        if (!cfg.allows(AutoExportSpec.Trigger.ON_CHANGE)) prefs.edit().remove("change_due").apply()
+        if (testRows != null) return
+        scheduleChange()
+        val pending = scheduleIntent(AutoExportSpec.ACTION_SCHEDULE, 1001)
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         if (!cfg.allows(AutoExportSpec.Trigger.SCHEDULE)) {
             manager.cancel(pending)
             return
@@ -163,22 +280,14 @@ class AutoExportManager(private val context: Context) {
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= System.currentTimeMillis() + 60_000) add(Calendar.DAY_OF_YEAR, 1)
+            if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
         }.timeInMillis
         manager.setInexactRepeating(AlarmManager.RTC_WAKEUP, next, AutoExportSpec.DAILY_INTERVAL_MS, pending)
     }
 
-    private fun scheduleIntent(): PendingIntent {
-        val intent = Intent(AutoExportSpec.ACTION_SCHEDULE).setPackage(context.packageName)
-            .setClass(context, AutoExportScheduleReceiver::class.java)
-        var flags = PendingIntent.FLAG_UPDATE_CURRENT
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags = flags or PendingIntent.FLAG_IMMUTABLE
-        return PendingIntent.getBroadcast(context, 1001, intent, flags)
-    }
-
-    private fun denied(message: String): Outcome {
-        prefs.edit().putString("last_error", message).apply()
-        return Outcome(false, error = message)
+    private fun scheduleIntent(action: String, code: Int): PendingIntent {
+        val intent = Intent(context, AutoExportScheduleReceiver::class.java).setAction(action)
+        return PendingIntent.getBroadcast(context, code, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
     private fun cleanup(keep: Int) {
@@ -189,7 +298,7 @@ class AutoExportManager(private val context: Context) {
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
             "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
-            arrayOf("${AutoExportSpec.DIRECTORY}/", "${AutoExportSpec.NAME_PREFIX}%"),
+            arrayOf("Download/$subdir/", "${AutoExportSpec.NAME_PREFIX}%"),
             "${MediaStore.MediaColumns.DATE_ADDED} DESC",
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)

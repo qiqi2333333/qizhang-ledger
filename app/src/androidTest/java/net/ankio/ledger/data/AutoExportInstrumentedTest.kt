@@ -1,6 +1,5 @@
 package net.ankio.ledger.data
 
-import android.content.Intent
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -11,44 +10,31 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.UUID
 
 /** End-to-end verification of the opt-in local automatic CSV export API. */
 @RunWith(AndroidJUnit4::class)
 class AutoExportInstrumentedTest {
     private lateinit var app: LedgerApp
     private lateinit var manager: AutoExportManager
-    private lateinit var initial: String
-    private var recordId: Long = 0L
+    private var sample = emptyList<LedgerRecord>()
 
     @Before fun setUp() {
         app = ApplicationProvider.getApplicationContext()
-        manager = app.autoExport
-        initial = manager.status().toString()
-        manager.configure("enabled", "0")
-        manager.configure("externalEnabled", "0")
-        manager.configure("schedule", "none")
         val at = System.currentTimeMillis()
-        val record = app.store.saveEdited(LedgerRecord(
+        sample = listOf(LedgerRecord(
             capture = Capture(Source.MANUAL, "auto-export-test", "", at),
             bill = ParsedBill(54321, Direction.EXPENSE, "自动导出验证", "餐饮", at, null, true, "", true),
             state = RecordState.POSTED,
         ))
-        recordId = record.id
+        // Inject synthetic rows and a unique MediaStore directory. No production DB or alarms.
+        manager = AutoExportManager(app) { sample }
     }
 
     @After fun tearDown() {
-        if (recordId != 0L) {
-            runCatching { app.store.delete(recordId) }
-            app.changed()
-        }
+        if (!::manager.isInitialized) return
+        check(manager.subdir.startsWith("柒账/自动导出测试/"))
         cleanAutoExports()
-        val saved = org.json.JSONObject(initial)
-        manager.configure("enabled", if (saved.optBoolean("enabled")) "1" else "0")
-        manager.configure("externalEnabled", if (saved.optBoolean("externalEnabled")) "1" else "0")
-        manager.configure("format", saved.optString("format", "general"))
-        manager.configure("schedule", saved.optString("schedule", "none"))
-        manager.configure("retention", saved.optInt("retention", AutoExportSpec.DEFAULT_RETENTION).toString())
+        app.deleteSharedPreferences(manager.prefName)
     }
 
     @Test fun disabledByDefaultDeniesEveryTrigger() {
@@ -62,6 +48,8 @@ class AutoExportInstrumentedTest {
     }
 
     @Test fun externalTriggerRequiresBothSwitchesAndValidFormat() {
+        assertFalse(manager.configure("externalEnabled", "1").getBoolean("ok"))
+        assertFalse(manager.config().enabled)
         val denied = manager.export("general", AutoExportSpec.Trigger.EXTERNAL)
         assertFalse(denied.ok)
 
@@ -93,43 +81,97 @@ class AutoExportInstrumentedTest {
             assertTrue(format, csv.contains("自动导出验证"))
         }
         val status = manager.status()
-        assertEquals("wechat", status.getString("format"))
+        assertEquals("general", status.getString("format"))
+        assertEquals("wechat", status.getString("lastFormat"))
         assertTrue(status.getLong("lastSuccessAt") > 0)
         assertTrue(status.getInt("lastRows") > 0)
     }
 
-    @Test fun explicitBroadcastAndReadOnlyStatusProviderWork() {
-        assertTrue(manager.configure("enabled", "1").getBoolean("ok"))
-        assertTrue(manager.configure("externalEnabled", "1").getBoolean("ok"))
-        val before = manager.status().getLong("lastSuccessAt")
-        app.sendBroadcast(Intent(AutoExportSpec.ACTION_EXPORT).setPackage(app.packageName)
-            .setClass(app, AutoExportReceiver::class.java).putExtra(AutoExportSpec.EXTRA_FORMAT, "general"))
-        val deadline = System.currentTimeMillis() + 10_000
-        while (manager.status().getLong("lastSuccessAt") <= before && System.currentTimeMillis() < deadline) {
-            Thread.sleep(100)
+    @Test fun authorizedRequestAndReadOnlyMetadataAreScoped() {
+        manager.configure("enabled", "1")
+        manager.configure("externalEnabled", "1")
+        val id = "a1".repeat(16)
+        assertTrue(manager.export("general", AutoExportSpec.Trigger.EXTERNAL, id).ok)
+        val status = AutoExportStatusProvider.statusValues(manager.externalStatus())
+        assertEquals(id, status["request_id"])
+        assertEquals(1, status["external_enabled"])
+        assertEquals(64, status["last_sha256"].toString().length)
+        assertTrue(AutoExportStatusProvider.isStatus(android.net.Uri.parse("content://${AutoExportSpec.AUTHORITY}/status")))
+        assertFalse(AutoExportStatusProvider.isStatus(android.net.Uri.parse("content://${AutoExportSpec.AUTHORITY}/status/other")))
+        for (switch in listOf("externalEnabled", "enabled")) {
+            manager.configure(switch, "0")
+            val hidden = AutoExportStatusProvider.statusValues(manager.externalStatus())
+            for (key in listOf("last_file", "last_error", "last_sha256", "request_id")) assertEquals("", hidden[key])
+            assertEquals(0, hidden["last_rows"])
+            assertFalse(manager.export("general", AutoExportSpec.Trigger.EXTERNAL, id).ok)
         }
-        assertTrue(manager.status().getLong("lastSuccessAt") > before)
+        manager.configure("enabled", "1")
+        assertFalse(manager.config().externalEnabled)
+    }
 
-        val uri = android.net.Uri.parse("content://${AutoExportSpec.AUTHORITY}/status")
-        app.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            assertTrue(cursor.moveToFirst())
-            assertEquals(1, cursor.getInt(cursor.getColumnIndexOrThrow("enabled")))
-            assertEquals(1, cursor.getInt(cursor.getColumnIndexOrThrow("external_enabled")))
-        } ?: fail("状态查询应返回单行")
+    @Test fun localExportsDoNotReplaceTheDesktopReceiptAndRevocationErasesIt() {
+        manager.configure("enabled", "1")
+        manager.configure("externalEnabled", "1")
+        manager.configure("schedule", "daily")
+        val id = "7a".repeat(16)
+        val sent = manager.export("general", AutoExportSpec.Trigger.EXTERNAL, id)
+        assertTrue(sent.ok)
+        val receipt = AutoExportStatusProvider.statusValues(manager.externalStatus())
+        assertTrue(manager.export("wechat").ok)
+        assertTrue(manager.export("qianji", AutoExportSpec.Trigger.SCHEDULE).ok)
+        assertEquals("qianji", manager.status().getString("lastFormat"))
+        assertEquals(receipt, AutoExportStatusProvider.statusValues(manager.externalStatus()))
+        assertEquals(sent.file, receipt["last_file"])
+        assertEquals(id, receipt["request_id"])
+        manager.configure("externalEnabled", "0")
+        manager.configure("externalEnabled", "1")
+        val cleared = AutoExportStatusProvider.statusValues(manager.externalStatus())
+        assertEquals("", cleared["request_id"])
+        assertEquals("", cleared["last_file"])
+        assertEquals("", cleared["last_sha256"])
+        assertEquals(0, cleared["last_rows"])
+    }
 
-        manager.configure("enabled", "0")
-        app.contentResolver.query(uri, arrayOf("last_file", "last_error"), null, null, null)?.use { cursor ->
-            assertTrue(cursor.moveToFirst())
-            assertEquals("", cursor.getString(0))
-            assertEquals("", cursor.getString(1))
-        } ?: fail("关闭后状态查询仍应可用")
+    @Test fun failedExternalRequestNeverReusesAPreviousFile() {
+        manager.configure("enabled", "1")
+        manager.configure("externalEnabled", "1")
+        assertTrue(manager.export("general", AutoExportSpec.Trigger.EXTERNAL, "ab".repeat(16)).ok)
+        val first = sample.first()
+        sample = listOf(first.copy(bill = first.bill.copy(amountCents = null)))
+        val next = "cd".repeat(16)
+        assertFalse(manager.export("general", AutoExportSpec.Trigger.EXTERNAL, next).ok)
+        val reply = AutoExportStatusProvider.statusValues(manager.externalStatus())
+        assertEquals(next, reply["request_id"])
+        assertEquals("failed", reply["last_error"])
+        assertEquals("", reply["last_file"])
+        assertEquals("", reply["last_sha256"])
+        assertEquals(0, reply["last_rows"])
+    }
+
+    @Test fun configuredFormatAppliesToManualDailyAndTrailingChange() {
+        manager.configure("enabled", "1")
+        manager.configure("format", "wechat")
+        manager.configure("schedule", "daily")
+        assertTrue(manager.export().file!!.contains("微信"))
+        assertTrue(manager.export(trigger = AutoExportSpec.Trigger.SCHEDULE).file!!.contains("微信"))
+        manager.configure("schedule", "on_change")
+        manager.enqueueChange()
+        sample = sample + sample.first().copy(uid = "second")
+        manager.enqueueChange()
+        val prefs = app.getSharedPreferences(manager.prefName, 0)
+        assertTrue(prefs.getLong("change_due", 0L) > 0L)
+        prefs.edit().putLong("change_due", 1L).apply()
+        manager.runPendingChange()
+        assertEquals(2, manager.status().getInt("lastRows"))
+        assertEquals("wechat", manager.status().getString("lastFormat"))
+        assertFalse(prefs.contains("change_due"))
     }
 
     @Test fun retentionKeepsOnlyNewestAutomaticFiles() {
         assertTrue(manager.configure("enabled", "1").getBoolean("ok"))
-        assertTrue(manager.configure("retention", "2").getBoolean("ok"))
+        assertTrue(manager.configure("retention", "3").getBoolean("ok"))
         repeat(4) { assertTrue(manager.export(trigger = AutoExportSpec.Trigger.INTERNAL).ok) }
-        assertEquals(2, automaticFiles().size)
+        assertEquals(3, automaticFiles().size)
         assertTrue(automaticFiles().all { it.startsWith(AutoExportSpec.NAME_PREFIX) && it.endsWith(".csv") })
     }
 
@@ -139,7 +181,7 @@ class AutoExportInstrumentedTest {
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
             "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
-            arrayOf("${AutoExportSpec.DIRECTORY}/", "${AutoExportSpec.NAME_PREFIX}%"),
+            arrayOf("Download/${manager.subdir}/", "${AutoExportSpec.NAME_PREFIX}%"),
             null,
         )?.use { cursor ->
             val column = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
@@ -153,7 +195,7 @@ class AutoExportInstrumentedTest {
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.MediaColumns._ID),
             "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
-            arrayOf("${AutoExportSpec.DIRECTORY}/", "${AutoExportSpec.NAME_PREFIX}%"),
+            arrayOf("Download/${manager.subdir}/", "${AutoExportSpec.NAME_PREFIX}%"),
             null,
         )?.use { cursor ->
             val column = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
@@ -172,7 +214,7 @@ class AutoExportInstrumentedTest {
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.MediaColumns._ID),
             "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?",
-            arrayOf("${AutoExportSpec.DIRECTORY}/", name),
+            arrayOf("Download/${manager.subdir}/", name),
             null,
         )?.use { cursor ->
             assertTrue("未找到导出文件 $name", cursor.moveToFirst())

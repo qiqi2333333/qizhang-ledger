@@ -2,67 +2,68 @@ package net.ankio.ledger.data
 
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Bundle
 import net.ankio.ledger.core.AutoExportSpec
 import net.ankio.ledger.ledger
+import org.json.JSONObject
 
-/**
- * Read-only status endpoint for local automation, e.g.
- * `adb shell content query --uri content://com.qizhang.ledger.auto_export/status`.
- *
- * Never returns bill contents; when automatic export is disabled, last-export metadata
- * is withheld as well.
- */
+/** No raw errors or bill contents. The same caller check also protects ContentProvider.call. */
 class AutoExportStatusProvider : ContentProvider() {
-    private val columns = arrayOf(
-        "enabled", "external_enabled", "format", "schedule", "retention", "directory",
-        "last_success_at", "last_file", "last_rows", "last_error",
-    )
-
     override fun onCreate(): Boolean = true
 
+    private fun checkedContext(): Context = checkNotNull(context).also {
+        it.enforceCallingOrSelfPermission(android.Manifest.permission.DUMP, "Requires an authorized diagnostic caller")
+    }
+
     override fun query(
-        uri: Uri,
-        projection: Array<String>?,
-        selection: String?,
-        selectionArgs: Array<String>?,
-        sortOrder: String?,
+        uri: Uri, projection: Array<String>?, selection: String?,
+        selectionArgs: Array<String>?, sortOrder: String?,
     ): Cursor? {
-        if (context == null || uri.path != "status") return null
-        val values = statusValues()
-        return MatrixCursor(projection?.takeIf { it.isNotEmpty() } ?: columns).apply {
-            addRow((projection?.takeIf { it.isNotEmpty() } ?: columns).map { values[it] }.toTypedArray())
-        }
+        if (!isStatus(uri)) return null
+        val values = statusValues(checkedContext().applicationContext.ledger.autoExport.externalStatus())
+        val names = projection?.takeIf { it.isNotEmpty() } ?: values.keys.toTypedArray()
+        require(names.size <= values.size && names.all { it in values }) { "Invalid status projection" }
+        return MatrixCursor(names).apply { addRow(names.map { values[it] }.toTypedArray()) }
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
-        if (context == null || method != "status") return null
-        val values = statusValues()
-        return Bundle().apply { values.forEach { (key, value) -> putString(key, value?.toString()) } }
-    }
-
-    private fun statusValues(): Map<String, Any?> {
-        val status = context!!.applicationContext.ledger.autoExport.status()
-        val enabled = status.optBoolean("enabled")
-        return mapOf(
-            "enabled" to enabled,
-            "external_enabled" to status.optBoolean("externalEnabled"),
-            "format" to status.optString("format"),
-            "schedule" to status.optString("schedule"),
-            "retention" to status.optInt("retention"),
-            "directory" to status.optString("directory"),
-            "last_success_at" to if (enabled) status.optLong("lastSuccessAt") else 0L,
-            "last_file" to if (enabled) status.optString("lastFile") else "",
-            "last_rows" to if (enabled) status.optInt("lastRows") else 0,
-            "last_error" to if (enabled) status.optString("lastError") else "",
-        )
+        if (method != "status") return null
+        val values = statusValues(checkedContext().applicationContext.ledger.autoExport.externalStatus())
+        return Bundle().apply { values.forEach { (key, value) -> putString(key, value.toString()) } }
     }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<String>?): Int = 0
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?): Int = 0
-    override fun getType(uri: Uri): String? = if (uri.path == "status") "vnd.android.cursor.item/vnd.com.qizhang.ledger.auto_export" else null
+    override fun getType(uri: Uri): String? =
+        if (isStatus(uri)) "vnd.android.cursor.item/vnd.com.qizhang.ledger.auto_export" else null
+
+    companion object {
+        internal fun isStatus(uri: Uri) = uri.scheme == "content" && uri.authority == AutoExportSpec.AUTHORITY &&
+            uri.encodedPath == "/status"
+
+        internal fun statusValues(status: JSONObject): Map<String, Any> {
+            val enabled = status.optBoolean("enabled")
+            val allowed = enabled && status.optBoolean("externalEnabled")
+            return linkedMapOf(
+                "enabled" to if (enabled) 1 else 0,
+                "external_enabled" to if (allowed) 1 else 0,
+                "format" to if (allowed) status.optString("format") else "",
+                "schedule" to if (allowed) status.optString("schedule") else "",
+                "retention" to if (allowed) status.optInt("retention") else 0,
+                "directory" to if (allowed) status.optString("directory") else "",
+                "last_success_at" to if (allowed) status.optLong("lastSuccessAt") else 0L,
+                "last_file" to if (allowed) status.optString("lastFile") else "",
+                "last_rows" to if (allowed) status.optInt("lastRows") else 0,
+                "last_format" to if (allowed) status.optString("lastFormat") else "",
+                "last_sha256" to if (allowed) status.optString("lastSha256") else "",
+                "request_id" to if (allowed) status.optString("requestId") else "",
+                "last_error" to if (allowed && status.optString("lastError").isNotEmpty()) "failed" else "",
+            )
+        }
+    }
 }

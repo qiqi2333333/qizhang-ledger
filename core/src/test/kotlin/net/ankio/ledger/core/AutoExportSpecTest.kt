@@ -79,6 +79,9 @@ class AutoExportSpecTest {
             "柒账-自动导出-通用-20231114-221320-000.csv",
             "柒账-自动导出-通用-20231115-221320-000.csv",
             "柒账-自动导出-支付宝-20231116-221320-000.csv",
+            "柒账-自动导出-通用-20231120-221320-000.csv",
+            "柒账-自动导出-手动保留.csv",
+            "柒账-自动导出-其他-20231117-221320-000.csv",
             "柒账-完整备份-20231117-221320.zip",
             "柒账-全部账单-20231118.csv",
             "柒账-自动导出-通用-20231119-221320-000.csv",
@@ -88,8 +91,35 @@ class AutoExportSpecTest {
                 "柒账-自动导出-通用-20231115-221320-000.csv",
                 "柒账-自动导出-通用-20231114-221320-000.csv",
             ),
-            AutoExportSpec.expiredNames(names, 2),
+            AutoExportSpec.expiredNames(names, 3),
         )
         assertTrue(AutoExportSpec.expiredNames(names, 10).isEmpty())
+    }
+
+    @Test fun fallbackFormatOnlyWhenOmitted() {
+        val format = AutoExportSpec.Format.WECHAT
+        for (trigger in AutoExportSpec.Trigger.entries) {
+            assertEquals(format, AutoExportSpec.parseRequest(null, trigger.key, format)?.format)
+            assertEquals(format, AutoExportSpec.parseRequest("", trigger.key, format)?.format)
+            assertEquals(AutoExportSpec.Format.GENERAL, AutoExportSpec.parseRequest("general", trigger.key, format)?.format)
+            assertNull(AutoExportSpec.parseRequest("wrong", trigger.key, format))
+        }
+    }
+
+    @Test fun requestIdsAreBoundedHexAndOptional() {
+        assertTrue(AutoExportSpec.validRequestId(""))
+        assertTrue(AutoExportSpec.validRequestId("ab12".repeat(8)))
+        assertFalse(AutoExportSpec.validRequestId("A".repeat(32)))
+        assertFalse(AutoExportSpec.validRequestId("a".repeat(33)))
+        assertFalse(AutoExportSpec.validRequestId("../file"))
+    }
+
+    @Test fun changesAreCoalescedWithoutPostponingTheLastWriteIndefinitely() {
+        assertEquals(1000L, AutoExportSpec.nextChangeAt(1000, 0))
+        assertEquals(301000L, AutoExportSpec.nextChangeAt(1001, 1000))
+        assertEquals(301000L, AutoExportSpec.nextChangeAt(300999, 1000))
+        assertEquals(400000L, AutoExportSpec.nextChangeAt(400000, 1000))
+        assertEquals(500L, AutoExportSpec.nextChangeAt(500, 1000))
+        assertEquals(3, AutoExportSpec.sanitizeRetention(1))
     }
 }

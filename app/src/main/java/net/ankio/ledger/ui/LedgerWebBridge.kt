@@ -287,7 +287,6 @@ class LedgerWebBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun autoExportNow(format: String): String {
         val outcome = app.autoExport.export(format.ifEmpty { null }, net.ankio.ledger.core.AutoExportSpec.Trigger.INTERNAL)
-        if (outcome.ok) onMain { activity.message("已自动导出 ${outcome.rows} 笔账单") }
         return outcome.toJson().toString()
     }
 

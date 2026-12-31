@@ -56,7 +56,7 @@ class LedgerApp : Application() {
                 val cents=store.get(to)?.bill?.amountCents
                 tasks.reassignRecord(from,to,if(cents==null)"已记账" else "已记账 ¥${net.ankio.ledger.core.Money.display(cents)}")
             }
-            screenshots.cleanup();changed();captureQueue.resume()
+            screenshots.cleanup();changed(ledgerMutation = false);captureQueue.resume()
         }
     }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -197,10 +197,10 @@ class LedgerApp : Application() {
     val importer by lazy { ImageImporter(this) }
     val coordinator by lazy { CaptureCoordinator(this) }
     val autoExport by lazy { AutoExportManager(this) }
-    fun changed() {
+    fun changed(ledgerMutation: Boolean = true) {
         revision.value = System.nanoTime()
         net.ankio.ledger.widget.LedgerWidgets.requestRefresh(this)
-        autoExport.onLedgerChanged()
+        if (ledgerMutation) autoExport.onLedgerChanged()
     }
 }
 
