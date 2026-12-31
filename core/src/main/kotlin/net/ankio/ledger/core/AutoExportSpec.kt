@@ -61,7 +61,7 @@ object AutoExportSpec {
     enum class Trigger(val key: String) {
         /** User-initiated from the in-app settings sheet. */
         INTERNAL("internal"),
-        /** Explicit broadcast from another local app, Tasker or ADB. */
+        /** Explicit broadcast from an authorized ADB shell or a system diagnostic caller holding DUMP. */
         EXTERNAL("external"),
         /** Daily local alarm. */
         SCHEDULE("schedule"),
