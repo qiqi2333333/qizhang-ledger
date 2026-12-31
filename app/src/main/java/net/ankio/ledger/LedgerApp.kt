@@ -32,6 +32,8 @@ class LedgerApp : Application() {
                 throw error
             }
             store.readableDatabase
+            // Re-arm enabled alarms after a force-stop or OEM alarm purge; never exports on startup.
+            if (autoExport.config().enabled) autoExport.syncScheduler()
             store.purgeExpiredDeletes().forEach(tasks::deleteForRecord)
             store.pendingDeletion()?.let { deletion ->
                 scope.launch {

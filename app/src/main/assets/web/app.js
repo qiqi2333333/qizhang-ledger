@@ -600,6 +600,9 @@ function showBillImportExport(){
  $('auto-export-settings').onclick=()=>{ if(!native?.autoExportStatus){notify('请在 Android 应用中设置自动导出');return} showAutoExportSettings(); };
 }
 function showAutoExportSettings(){
+ const panel=$('sheet'),content=$('sheet-content');
+ const rerender=panel?.open&&$('sheet-title')?.textContent==='自动导出设置';
+ const scrollTop=rerender?(content?.scrollTop||0):0;
  if(!native?.autoExportStatus){notify('请在 Android 应用中设置自动导出');return}
  let state;
  try{state=JSON.parse(native.autoExportStatus())}catch(_){notify('读取自动导出设置失败');return}
@@ -625,6 +628,7 @@ function showAutoExportSettings(){
   `<div class="pref-default"><div class="pref-default-label"><b>保留份数</b><small>自动清理较旧的自动导出文件</small></div>${seg('auto-retention',[['3','3 份'],['7','7 份'],['14','14 份'],['30','30 份']],String(state.retention))}</div>`+
   `<div class="io-group-label">状态</div><p class="sheet-copy">${status}</p>`+
   `<button type="button" class="sheet-row" id="auto-export-now"><span><b>立即导出一次</b><small>按当前设置写入一份 CSV</small></span><span aria-hidden="true">›</span></button>`);
+ if(rerender&&content)content.scrollTop=scrollTop;
  $('auto-export-enabled').onclick=()=>update('enabled',state.enabled?'0':'1');
  $('auto-export-external').onclick=()=>update('externalEnabled',state.externalEnabled?'0':'1');
  document.querySelectorAll('#sheet [data-auto-format]').forEach(b=>b.onclick=()=>update('format',b.dataset.autoFormat));
