@@ -19,7 +19,11 @@ object AutoExportSpec {
     const val EXTRA_FORMAT = "format"
     const val ACTION_CHANGE = "com.qizhang.ledger.action.AUTO_EXPORT_CHANGE"
     const val EXTRA_REQUEST = "request_id"
-    fun validRequestId(value: String) = value.isEmpty() || (value.length == 32 && value.all { it in "0123456789abcdef" })
+    fun validRequestId(value: String) = value.length == 32 && value.all { it in "0123456789abcdefABCDEF" }
+    fun acceptsRequestId(trigger: Trigger, value: String): Boolean = when (trigger) {
+        Trigger.EXTERNAL -> validRequestId(value)
+        else -> value.isEmpty()
+    }
     fun nextChangeAt(now: Long, lastAttempt: Long): Long =
         if (lastAttempt <= 0 || lastAttempt > now) now else maxOf(now, lastAttempt + ON_CHANGE_THROTTLE_MS)
 
@@ -91,7 +95,9 @@ object AutoExportSpec {
 
     /** No caller-supplied text enters the file name; the timestamp is sortable within each format. */
     fun fileName(format: Format, timestampMillis: Long): String {
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date(timestampMillis))
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }.format(Date(timestampMillis))
         val millis = String.format(Locale.ROOT, "%03d", timestampMillis % 1000)
         return "$NAME_PREFIX${format.label}-$stamp-$millis.csv"
     }
@@ -107,7 +113,12 @@ object AutoExportSpec {
 
     private val autoName = Regex("^${Regex.escape(NAME_PREFIX)}(?:通用|钱迹|支付宝|微信)-(\\d{8}-\\d{6}-\\d{3})\\.csv$")
 
-    /** Names to delete when keeping only the newest [keep] automatic export files. */
+    /** MediaStore creation order is authoritative, including legacy local-time names. */
+    fun expiredInCreationOrder(newestFirst: List<String>, keep: Int): List<String> =
+        newestFirst.asSequence().filter { autoName.matches(it) }.distinct()
+            .drop(sanitizeRetention(keep)).toList()
+
+    /** Fallback for lists of UTC names when no creation metadata is available. */
     fun expiredNames(names: List<String>, keep: Int = DEFAULT_RETENTION): List<String> {
         val bounded = sanitizeRetention(keep)
         return names.asSequence()

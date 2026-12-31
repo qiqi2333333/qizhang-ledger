@@ -27,7 +27,15 @@ class AutoExportInstrumentedTest {
             state = RecordState.POSTED,
         ))
         // Inject synthetic rows and a unique MediaStore directory. No production DB or alarms.
-        manager = AutoExportManager(app) { sample }
+        manager = isolatedManager()
+    }
+
+    private fun isolatedManager(): AutoExportManager {
+        val id = java.util.UUID.randomUUID().toString()
+        return AutoExportManager(
+            app, "qizhang.auto_export.test.$id", "柒账/自动导出测试/$id",
+            rows = { sample }, alarmService = { null }, reportFailure = {},
+        )
     }
 
     @After fun tearDown() {
@@ -50,19 +58,44 @@ class AutoExportInstrumentedTest {
     @Test fun externalTriggerRequiresBothSwitchesAndValidFormat() {
         assertFalse(manager.configure("externalEnabled", "1").getBoolean("ok"))
         assertFalse(manager.config().enabled)
-        val denied = manager.export("general", AutoExportSpec.Trigger.EXTERNAL)
+        val id = "89".repeat(16)
+        val denied = manager.export("general", AutoExportSpec.Trigger.EXTERNAL, id)
         assertFalse(denied.ok)
 
         assertTrue(manager.configure("enabled", "1").getBoolean("ok"))
-        assertFalse(manager.export("general", AutoExportSpec.Trigger.EXTERNAL).ok)
+        assertFalse(manager.export("general", AutoExportSpec.Trigger.EXTERNAL, id).ok)
 
         assertTrue(manager.configure("externalEnabled", "1").getBoolean("ok"))
-        assertFalse(manager.export("unknown", AutoExportSpec.Trigger.EXTERNAL).ok)
-        val result = manager.export("qianji", AutoExportSpec.Trigger.EXTERNAL)
+        assertFalse(manager.export("unknown", AutoExportSpec.Trigger.EXTERNAL, id).ok)
+        val result = manager.export("qianji", AutoExportSpec.Trigger.EXTERNAL, id)
         assertTrue(result.ok)
         assertTrue(result.rows > 0)
         assertTrue(result.file.orEmpty().startsWith(AutoExportSpec.NAME_PREFIX))
         assertTrue(readDownload(result.file.orEmpty()).contains("二级分类"))
+    }
+
+    @Test fun missingAndInvalidIdsLeaveTheReceiptAndFilesUntouched() {
+        manager.configure("enabled", "1")
+        manager.configure("externalEnabled", "1")
+        assertTrue(manager.export("general", AutoExportSpec.Trigger.EXTERNAL, "AB".repeat(16)).ok)
+        val before = AutoExportStatusProvider.statusValues(manager.externalStatus())
+        val files = automaticFiles()
+        for (invalid in listOf("", " ", "1".repeat(31), "0".repeat(33), "z".repeat(32))) {
+            assertFalse(manager.export("general", AutoExportSpec.Trigger.EXTERNAL, invalid).ok)
+            assertEquals(before, AutoExportStatusProvider.statusValues(manager.externalStatus()))
+            assertEquals(files, automaticFiles())
+        }
+    }
+
+    @Test fun legacyFlagIsClearedWithoutChangingCurrentAuthorization() {
+        val prefs = app.getSharedPreferences(manager.prefName, 0)
+        for (allowed in listOf(false, true)) {
+            prefs.edit().putBoolean("enabled", true).putBoolean("external_enabled", allowed)
+                .putBoolean("externalEnabled", !allowed).apply()
+            val reopened = AutoExportManager(app, manager.prefName, manager.subdir, { sample }, { null }, {})
+            assertFalse(prefs.contains("externalEnabled"))
+            assertEquals(allowed, reopened.config().externalEnabled)
+        }
     }
 
     @Test fun allFourFormatsExportAndStatusTracksSuccess() {

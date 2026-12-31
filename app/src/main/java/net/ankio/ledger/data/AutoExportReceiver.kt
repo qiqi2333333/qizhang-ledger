@@ -17,7 +17,7 @@ class AutoExportReceiver : BroadcastReceiver() {
         if (intent.action != AutoExportSpec.ACTION_EXPORT ||
             intent.component != ComponentName(context, AutoExportReceiver::class.java)) return
         val format = intent.getStringExtra(AutoExportSpec.EXTRA_FORMAT)
-        val id = intent.getStringExtra(AutoExportSpec.EXTRA_REQUEST).orEmpty()
+        val id = intent.getStringExtra(AutoExportSpec.EXTRA_REQUEST) ?: return
         if (!AutoExportSpec.validRequestId(id)) return
         val manager = context.applicationContext.ledger.autoExport
         dispatch(goAsync()) { manager.export(format, AutoExportSpec.Trigger.EXTERNAL, id) }

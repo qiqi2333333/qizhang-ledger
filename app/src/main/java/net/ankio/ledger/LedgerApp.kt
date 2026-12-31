@@ -39,24 +39,30 @@ class LedgerApp : Application() {
                     store.purgeExpiredDeletes().forEach(tasks::deleteForRecord);changed()
                 }
             }
+            var repaired = false
             for(record in store.merchantLabelRepairCandidates()) {
                 val image=store.screenshot(record.id)?:continue
                 runCatching {
                     val result=net.ankio.ledger.ocr.LocalRecognitionClient(this@LedgerApp).recognizePrepared(image,
                         receivedAt=record.capture.receivedAt,origin=record.capture.origin)
-                    result.bill?.let { store.repairMerchantLabel(record.id,it,result.merchantIcon) }
+                    if (result.bill?.let { store.repairMerchantLabel(record.id,it,result.merchantIcon) } == true) repaired = true
                 }
             }
             val generated=RecurringBills(store).generate()
-            if(generated>0)changed()
             store.discardRejectedDrafts().forEach { (id,message) -> tasks.skipRefundReceipt(id,message) }
             store.discardStandaloneRefundReceipts().forEach { tasks.skipRefundReceipt(it) }
-            store.reconcilePendingRefunds().forEach { (from,to) -> tasks.reassignRecord(from,to) }
+            store.reconcilePendingRefunds().forEach { (from,to) ->
+                repaired = true
+                tasks.reassignRecord(from,to)
+            }
             store.reconcilePendingDuplicates().forEach { (from,to) ->
+                repaired = true
                 val cents=store.get(to)?.bill?.amountCents
                 tasks.reassignRecord(from,to,if(cents==null)"已记账" else "已记账 ¥${net.ankio.ledger.core.Money.display(cents)}")
             }
-            screenshots.cleanup();changed(ledgerMutation = false);captureQueue.resume()
+            screenshots.cleanup()
+            if (generated > 0 || repaired) ledgerChanged() else changed()
+            captureQueue.resume()
         }
     }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -75,7 +81,7 @@ class LedgerApp : Application() {
     }
     @Synchronized fun generateRecurring(): Int {
         val count = RecurringBills(store).generate()
-        if (count > 0) changed()
+        if (count > 0) ledgerChanged()
         return count
     }
 
@@ -197,10 +203,16 @@ class LedgerApp : Application() {
     val importer by lazy { ImageImporter(this) }
     val coordinator by lazy { CaptureCoordinator(this) }
     val autoExport by lazy { AutoExportManager(this) }
-    fun changed(ledgerMutation: Boolean = true) {
+    /** UI, capture progress and permission state only. Never open the ledger for a refresh. */
+    fun changed() {
         revision.value = System.nanoTime()
         net.ankio.ledger.widget.LedgerWidgets.requestRefresh(this)
-        if (ledgerMutation) autoExport.onLedgerChanged()
+    }
+
+    /** Call only after a committed mutation of exported rows. */
+    fun ledgerChanged() {
+        changed()
+        autoExport.onLedgerChanged()
     }
 }
 

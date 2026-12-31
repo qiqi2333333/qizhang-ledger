@@ -106,10 +106,17 @@ class AutoExportSpecTest {
         }
     }
 
-    @Test fun requestIdsAreBoundedHexAndOptional() {
-        assertTrue(AutoExportSpec.validRequestId(""))
+    @Test fun externalIdsAreMandatoryAndInternalExportsNeedNoId() {
+        assertFalse(AutoExportSpec.validRequestId(""))
+        assertFalse(AutoExportSpec.acceptsRequestId(AutoExportSpec.Trigger.EXTERNAL, ""))
+        assertFalse(AutoExportSpec.validRequestId("g".repeat(32)))
+        assertFalse(AutoExportSpec.validRequestId(" ".repeat(32)))
+        for (trigger in AutoExportSpec.Trigger.entries) {
+            assertEquals(trigger != AutoExportSpec.Trigger.EXTERNAL, AutoExportSpec.acceptsRequestId(trigger, ""))
+            assertEquals(trigger == AutoExportSpec.Trigger.EXTERNAL, AutoExportSpec.acceptsRequestId(trigger, "Af".repeat(16)))
+        }
         assertTrue(AutoExportSpec.validRequestId("ab12".repeat(8)))
-        assertFalse(AutoExportSpec.validRequestId("A".repeat(32)))
+        assertTrue(AutoExportSpec.validRequestId("A".repeat(32)))
         assertFalse(AutoExportSpec.validRequestId("a".repeat(33)))
         assertFalse(AutoExportSpec.validRequestId("../file"))
     }
@@ -121,5 +128,29 @@ class AutoExportSpecTest {
         assertEquals(400000L, AutoExportSpec.nextChangeAt(400000, 1000))
         assertEquals(500L, AutoExportSpec.nextChangeAt(500, 1000))
         assertEquals(3, AutoExportSpec.sanitizeRetention(1))
+    }
+
+    @Test fun utcNamesRemainMonotonicAcrossTheRepeatedHourAndZoneChanges() {
+        val original = TimeZone.getDefault()
+        try {
+            val instant = java.time.Instant.parse("2025-11-02T05:59:59.900Z").toEpochMilli()
+            val format = AutoExportSpec.Format.GENERAL
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+            val a = AutoExportSpec.fileName(format, instant)
+            val b = AutoExportSpec.fileName(format, instant + 200)
+            assertTrue(a < b)
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"))
+            assertEquals(a, AutoExportSpec.fileName(format, instant))
+            assertTrue(b.endsWith("20251102-060000-100.csv"))
+        } finally { TimeZone.setDefault(original) }
+    }
+
+    @Test fun rotationUsesCreationOrderEvenWithOldLocalTimeNames() {
+        val newest = "柒账-自动导出-通用-20251102-010001-000.csv"
+        val middle = "柒账-自动导出-微信-20251102-015959-000.csv"
+        val older = "柒账-自动导出-钱迹-20251102-015958-000.csv"
+        val oldest = "柒账-自动导出-支付宝-20251102-015957-000.csv"
+        val rows = listOf(newest, "柒账-自动导出-我的副本.csv", middle, older, oldest)
+        assertEquals(listOf(oldest), AutoExportSpec.expiredInCreationOrder(rows, 3))
     }
 }
