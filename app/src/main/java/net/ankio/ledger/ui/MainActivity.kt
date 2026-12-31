@@ -480,7 +480,8 @@ class MainActivity : Activity() {
                 dispatch("fileOperation",JSONObject.quote("正在导入账单"))
                 try {
                     val result=withContext(Dispatchers.IO) { ensureActive();LedgerCsvImport.apply(ledger.store,document) }
-                    ledger.changed();message("已导入 ${result.imported} 笔，跳过 ${result.duplicates+result.invalid} 笔")
+                    if (result.imported > 0) ledger.ledgerChanged() else ledger.changed()
+                    message("已导入 ${result.imported} 笔，跳过 ${result.duplicates+result.invalid} 笔")
                 } catch(cancelled:CancellationException) { throw cancelled }
                 catch(_:Exception) { message("导入失败，账单未修改") }
                 finally { dispatch("fileOperation","null") }
@@ -587,7 +588,7 @@ class MainActivity : Activity() {
                             // Restoring data must never silently start collection or restore cloud consent.
                             ChannelSettings.Channel.entries.forEach { ledger.channels.set(it,false) }
                             imported
-                        }; CaptureRuntime.stopSafely(); ledger.changed(); message("已恢复 $count 笔账单，采集保持暂停，可按需开启")
+                        }; CaptureRuntime.stopSafely(); ledger.ledgerChanged(); message("已恢复 $count 笔账单，采集保持暂停，可按需开启")
                     } catch(cancelled:CancellationException) { throw cancelled }
                     catch(error:Exception) {
                         net.ankio.ledger.data.ErrorLog.record(this@MainActivity,"restore",error)

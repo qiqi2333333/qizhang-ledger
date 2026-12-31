@@ -276,6 +276,20 @@ class LedgerWebBridge(private val activity: MainActivity) {
         onMain { activity.exportBills(format) }
     }
 
+    /** Opt-in local automatic export API; every call is gated by the native switch. */
+    @JavascriptInterface
+    fun autoExportStatus(): String = app.autoExport.status().toString()
+
+    @JavascriptInterface
+    fun autoExportConfig(action: String, value: String): String =
+        app.autoExport.configure(action, value).toString()
+
+    @JavascriptInterface
+    fun autoExportNow(format: String): String {
+        val outcome = app.autoExport.export(format.ifEmpty { null }, net.ankio.ledger.core.AutoExportSpec.Trigger.INTERNAL)
+        return outcome.toJson().toString()
+    }
+
     @JavascriptInterface
     fun importBills(format:String)=onMain { activity.importBills(format) }
 
@@ -377,7 +391,7 @@ class LedgerWebBridge(private val activity: MainActivity) {
                     app.tasks.image(taskId)?.let { app.store.attachScreenshot(saved.id,it) }
                     app.tasks.update(taskId,"SUCCEEDED","已手动补录账单",saved.id)
                 }
-                app.changed()
+                app.ledgerChanged()
                 JSONObject().put("ok", true).put("id", saved.id)
             }
         }
@@ -411,7 +425,7 @@ class LedgerWebBridge(private val activity: MainActivity) {
         checkInput(pendingId in 1..MAX_SAFE_INTEGER && targetId in 1..MAX_SAFE_INTEGER, "账单编号无效")
         val saved = app.store.confirmRefund(pendingId, targetId)
         app.tasks.reassignRecord(pendingId, saved.record.id)
-        app.changed()
+        app.ledgerChanged()
         JSONObject().put("ok", true).put("id", saved.record.id).put("updated", saved.updated).toString()
     } catch (error: Exception) {
         failure(error.message ?: "退款关联失败，请重新核对原账单").toString()
@@ -421,7 +435,7 @@ class LedgerWebBridge(private val activity: MainActivity) {
     fun renameRecord(id: Long, name: String): String = try {
         checkInput(id in 1..MAX_SAFE_INTEGER && name.length <= 120, "账单名称无效")
         val updated = synchronized(app.store) { app.store.renameRecord(id, name) }
-        app.changed()
+        app.ledgerChanged()
         JSONObject().put("ok", true).put("name", updated.bill.merchant).toString()
     } catch (error: Exception) { failure(error.message ?: "重命名失败").toString() }
 
@@ -437,7 +451,7 @@ class LedgerWebBridge(private val activity: MainActivity) {
         val at = integer(input, "at", 1, MAX_TIME)
         val note = string(input, "note", 500)
         val updated = synchronized(app.store) { app.store.markRefund(id, amount, at, note) }
-        app.changed()
+        app.ledgerChanged()
         JSONObject().put("ok", true).put("amountCents", updated.bill.amountCents ?: 0).toString()
     } catch (error: Exception) { failure(error.message ?: "标记退款失败").toString() }
 
@@ -447,7 +461,7 @@ class LedgerWebBridge(private val activity: MainActivity) {
         synchronized(app.store) {
             checkInput(app.store.get(id) != null, "账单已不存在，请刷新后重试")
             checkInput(app.store.softDelete(id),"账单已不存在，请刷新后重试")
-            app.changed()
+            app.ledgerChanged()
         }
         val deletion=app.store.pendingDeletion()
         app.scope.launch {
@@ -466,7 +480,7 @@ class LedgerWebBridge(private val activity: MainActivity) {
     fun undoDelete(id:Long):String = try {
         checkInput(id in 1..MAX_SAFE_INTEGER,"账单编号无效")
         checkInput(app.store.undoDelete(id),"撤销时间已过")
-        app.changed();JSONObject().put("ok",true).toString()
+        app.ledgerChanged();JSONObject().put("ok",true).toString()
     } catch(error:Exception) { failure(error.message?:"撤销失败，请重试").toString() }
 
     @JavascriptInterface
@@ -851,7 +865,7 @@ class LedgerWebBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun clearBills(): String = try {
         val removed=synchronized(app.store) { app.store.clearRecords() }
-        app.changed()
+        if (removed > 0) app.ledgerChanged() else app.changed()
         JSONObject().put("ok",true).put("removed",removed).toString()
     } catch(error:Exception) { failure(error.message ?: "清空失败，请重试").toString() }
 
@@ -993,8 +1007,7 @@ class LedgerWebBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun undoChange(id: Long): String = try {
         checkInput(id in 1..MAX_SAFE_INTEGER, "改动记录编号无效")
-        app.store.undoChange(id)
-        app.changed()
+        if (app.store.undoChange(id)) app.ledgerChanged() else app.changed()
         JSONObject().put("ok", true).toString()
     } catch (error: InvalidInput) {
         failure(error.message ?: "撤销失败").toString()

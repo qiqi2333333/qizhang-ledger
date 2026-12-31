@@ -140,6 +140,27 @@ tools/                构建期资源处理（Web 资源准备、许可审计等
 
 「我的 → 问题诊断 → 导出诊断包（ZIP）」会生成 `柒账-yyyyMMdd-HHmmss.zip`，包含 `manifest.json`（`format=qizhang-diagnostics-bundle`、`schema=1`、文件清单与 SHA-256）、`issues.json`（自动问题分析）、`summary.json`、`device.json`、`permissions.json`、`channels.json`、`data.json`、`events.json`、`errors.json`、`attempts.json` 与 `README.txt`。诊断包不含账单明细、账户名、截图或密钥。
 
+## 自动导出接口（默认关闭）
+
+在「我的 → 账单导入与导出 → 自动导出设置」开启。自动导出只在本机运行，按当前账本生成完整的已入账记录。文件通过 MediaStore 发布到 `Download/柒账/自动导出/`，不需要存储权限。**CSV 是明文文件，包含商户、备注和订单信息。请妥善保管下载目录。** 关闭功能不删除已有文件。
+
+- 支持通用 `general`、钱迹 `qianji`、支付宝 `alipay` 和微信 `wechat`。不传格式时使用用户设置。单次传参不会修改默认格式。
+- 可选择不定时、每天约 03:00 或账单变动后导出。连续变动在五分钟窗口内合并，到期再读取最新账本。系统省电策略可能延迟闹钟。重启、应用更新、时钟或时区变化后会重新安排已启用的任务。
+- 默认保留 7 份，可设置 3 至 30 份。所有格式共用额度，只清理自动导出目录内符合生成规则的文件。
+- 如需从电脑发起，还要打开「允许外部触发」。关闭总开关会清除外部触发授权，再开启总开关时需重新授权。仅开放给已授权的 ADB 和具有系统调试权限 `android.permission.DUMP` 的调用方。普通第三方应用无法直接调用。
+
+### 用已授权的 ADB 验证
+
+先用测试账本。下面的广播会写出一份通用 CSV。实际客户端应为每次请求生成新的 32 位小写十六进制编号，示例值仅供演示。
+
+```sh
+adb shell am broadcast --user current -a com.qizhang.ledger.action.AUTO_EXPORT -n com.qizhang.ledger/net.ankio.ledger.data.AutoExportReceiver --es format general --es request_id 5ea35748c0984c74b2d18f64a9fc6a70
+adb shell content query --uri content://com.qizhang.ledger.auto_export/status
+adb shell content call --uri content://com.qizhang.ledger.auto_export/status --method status
+```
+
+广播完成后应轮询状态。只接受 `enabled=1`、`external_enabled=1`、`request_id` 与本次一致、`last_error` 为空的结果。下载前核对 `last_format` 和 `last_file`，下载后核对 `last_sha256` 与 `last_rows`。接口只保留最近一次外部请求的结果。手机本地手动、定时、账单变动导出均不会覆盖它。撤销授权会清空结果，重新授权不会恢复旧结果。多个外部调用方应串行请求。若请求被另一台电脑覆盖、文件已轮转、返回错误或超时，请保留上次有效数据，重新请求。两个开关未同时开启时不会返回导出元数据。接口不返回账单正文或原始异常。
+
 ## 隐私
 
 - 记账、识别、统计与备份默认完全离线：不联网即可使用，不注册账号、无第三方统计或埋点。

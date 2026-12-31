@@ -591,11 +591,53 @@ function showBillImportExport(){
   item('export-general','导出通用 CSV','保留商户、订单号、备注、退款与周期明细')+
   item('export-alipay','导出支付宝格式','交易时间 / 交易分类 / 收/支 / 金额等官方列（CSV）')+
   item('export-wechat','导出微信格式','交易时间 / 交易类型 / 收/支 / 金额(元)等官方列（CSV）')+
-  item('export-qianji','导出钱迹模板','按钱迹官方模板整理，可直接导入钱迹（CSV）'));
+  item('export-qianji','导出钱迹模板','按钱迹官方模板整理，可直接导入钱迹（CSV）')+
+  item('auto-export-settings','自动导出设置','定时 / 账单变动 / 外部触发，自动写入本机 CSV'));
  const importFormat={'import-alipay':'alipay','import-wechat':'wechat','import-qianji':'qianji','import-duck':'duck','import-auto':'auto'};
  Object.entries(importFormat).forEach(([id,format])=>{ $(id).onclick=()=>{ if(!native?.importBills){notify('请在 Android 应用中导入');return} closeSheet(); native.importBills(format); }; });
  const exportFormat={'export-general':'general','export-alipay':'alipay','export-wechat':'wechat','export-qianji':'qianji'};
  Object.entries(exportFormat).forEach(([id,format])=>{ $(id).onclick=()=>{ if(!native?.exportBills){notify('请在 Android 应用中导出');return} closeSheet(); native.exportBills(format); }; });
+ $('auto-export-settings').onclick=()=>{ if(!native?.autoExportStatus){notify('请在 Android 应用中设置自动导出');return} showAutoExportSettings(); };
+}
+function showAutoExportSettings(){
+ if(!native?.autoExportStatus){notify('请在 Android 应用中设置自动导出');return}
+ let state;
+ try{state=JSON.parse(native.autoExportStatus())}catch(_){notify('读取自动导出设置失败');return}
+ if(!state?.ok){notify(state?.error||'读取自动导出设置失败');return}
+ const update=(action,value)=>{
+  let next;
+  try{next=JSON.parse(native.autoExportConfig(action,String(value)))}catch(_){notify('自动导出设置失败');return}
+  if(!next?.ok){notify(next?.error||'自动导出设置失败');return}
+  showAutoExportSettings();
+ };
+ const seg=(attr,options,current)=>`<div class="pref-segment" role="group">${options.map(([v,label])=>`<button type="button" class="pref-seg-btn${current===v?' active':''}" data-${attr}="${v}" aria-pressed="${current===v}">${label}</button>`).join('')}</div>`;
+ const toggle=(id,title,sub,on)=>`<button type="button" class="pref-row" id="${id}" role="switch" aria-checked="${!!on}"><span class="pref-text"><b>${title}</b><small>${sub}</small></span><span class="switch ${on?'':'off'}" aria-hidden="true" aria-checked="${!!on}"></span></button>`;
+ const last=state.lastSuccessAt?new Date(state.lastSuccessAt).toLocaleString('zh-CN'):'尚未导出';
+ const status=state.enabled?`上次成功：${escapeText(last)}${state.lastFile?` · ${escapeText(state.lastFile)}（${state.lastRows} 笔）`:''}${state.lastError?` · 最近错误：${escapeText(state.lastError)}`:''}`:'自动导出已关闭，不会写入文件，也不会响应外部调用。';
+ showSheet('自动导出设置',
+  `<p class="sheet-copy">开启后自动导出 CSV 至本机「下载 / 柒账 / 自动导出」，无需手动选择保存位置；全程离线、不上传。外部程序调用需另外开启「允许外部触发」，默认关闭。下载目录中的 CSV 含完整账单，请妥善保管。</p>`+
+  `<div class="pref-list">`+
+   toggle('auto-export-enabled','启用自动导出','仅写入本机下载目录，默认关闭',state.enabled)+
+   toggle('auto-export-external','允许外部触发','需先开启总开关。允许已授权 ADB 和具备系统调试权限的工具请求完整 CSV 并查询状态',state.externalEnabled)+
+  `</div>`+
+  `<div class="pref-default"><div class="pref-default-label"><b>导出格式</b><small>与账单导出中的 CSV 格式一致</small></div>${seg('auto-format',[['general','通用'],['qianji','钱迹'],['alipay','支付宝'],['wechat','微信']],state.format)}</div>`+
+  `<div class="pref-default"><div class="pref-default-label"><b>自动频率</b><small>按本地时间触发，账单变动后导出带 5 分钟节流</small></div>${seg('auto-schedule',[['none','不定时'],['daily','每日约 03:00'],['on_change','账单变动后']],state.schedule)}</div>`+
+  `<div class="pref-default"><div class="pref-default-label"><b>保留份数</b><small>自动清理较旧的自动导出文件</small></div>${seg('auto-retention',[['3','3 份'],['7','7 份'],['14','14 份'],['30','30 份']],String(state.retention))}</div>`+
+  `<div class="io-group-label">状态</div><p class="sheet-copy">${status}</p>`+
+  `<button type="button" class="sheet-row" id="auto-export-now"><span><b>立即导出一次</b><small>按当前设置写入一份 CSV</small></span><span aria-hidden="true">›</span></button>`);
+ $('auto-export-enabled').onclick=()=>update('enabled',state.enabled?'0':'1');
+ $('auto-export-external').onclick=()=>update('externalEnabled',state.externalEnabled?'0':'1');
+ document.querySelectorAll('#sheet [data-auto-format]').forEach(b=>b.onclick=()=>update('format',b.dataset.autoFormat));
+ document.querySelectorAll('#sheet [data-auto-schedule]').forEach(b=>b.onclick=()=>update('schedule',b.dataset.autoSchedule));
+ document.querySelectorAll('#sheet [data-auto-retention]').forEach(b=>b.onclick=()=>update('retention',b.dataset.autoRetention));
+ $('auto-export-now').onclick=()=>{
+  if(!state.enabled){notify('请先启用自动导出');return}
+  try{
+   const result=JSON.parse(native.autoExportNow(''));
+   if(!result?.ok){notify(result?.error||'自动导出失败');return}
+   showAutoExportSettings();notify(`已自动导出 ${result.rows} 笔账单`);
+  }catch(_){notify('自动导出失败，请重试')}
+ };
 }
 function showBackupRestore(){
  showSheet('备份与恢复',

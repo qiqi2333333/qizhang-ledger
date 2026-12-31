@@ -163,7 +163,7 @@ class RecognitionBanner(private val service:Context) {
         if(!ResultCategoryCatalog.isValid(service,direction.name,remembered))return record
         if(remembered==record.bill.category)return record
         val updated=runCatching { service.ledger.store.setRecordCategory(record.id,record.uid,remembered,false) }.getOrNull() ?: return record
-        service.ledger.changed()
+        service.ledger.ledgerChanged()
         return updated
     }
     private fun resultBar(record:LedgerRecord,token:Int):LinearLayout {
@@ -197,7 +197,7 @@ class RecognitionBanner(private val service:Context) {
                 if(!current()||activeDirection==value)return@setOnClickListener
                 val problem=directionSetter?.invoke(value)
                 val err=cardView?.findViewWithTag<TextView>("result-error")
-                if(problem!=null){err?.apply {text=problem;visibility=View.VISIBLE}} else {err?.visibility=View.GONE;service.ledger.changed()}
+                if(problem!=null){err?.apply {text=problem;visibility=View.VISIBLE}} else {err?.visibility=View.GONE;service.ledger.ledgerChanged()}
             }
         }
         expenseChip=directionChip("支出","EXPENSE")
@@ -212,6 +212,7 @@ class RecognitionBanner(private val service:Context) {
                 val defaultCategory=ResultCategoryCatalog.list(service,next).firstOrNull()?.name ?: if(next=="INCOME")"其他收入" else "其他"
                 runCatching {
                     val updated=service.ledger.store.setRecordDirection(fresh.id,fresh.uid,Direction.valueOf(next),defaultCategory)
+                    service.ledger.ledgerChanged()
                     activeDirection=next;styleDirectionChips()
                     cardView?.findViewWithTag<TextView>("result-amount")?.apply { text=(if(next=="EXPENSE")"− ¥ " else "+ ¥ ")+Money.display(updated.bill.amountCents?:0) }
                     cardView?.findViewWithTag<TextView>("result-merchant-text")?.apply { text="${updated.bill.merchant} ($defaultCategory)";contentDescription="${updated.bill.merchant}，$defaultCategory" }
@@ -264,7 +265,7 @@ class RecognitionBanner(private val service:Context) {
                     runCatching {service.ledger.store.setRequiresReimbursement(record.id,record.uid,enabled)}
                         .onSuccess {
                             error.visibility=View.GONE;error.text=""
-                            service.ledger.changed();if(!accountPanel.showing && !categoryPanel.showing)scheduleResultExpiry(token)
+                            service.ledger.ledgerChanged();if(!accountPanel.showing && !categoryPanel.showing)scheduleResultExpiry(token)
                         }
                         .onFailure {
                             button.setOnCheckedChangeListener(null);button.isChecked=latest.requiresReimbursement
@@ -316,7 +317,7 @@ class RecognitionBanner(private val service:Context) {
         val opened=categoryPanel.show(cardView?:return false,direction,record.bill.category,choose={category ->
             if(generation.get()!=token || currentResult(id,uid)==null)"此账单提示已结束，请重新打开账单"
             else runCatching {
-                service.ledger.store.setRecordCategory(id,uid,category);service.ledger.changed()
+                service.ledger.store.setRecordCategory(id,uid,category);service.ledger.ledgerChanged()
                 CategoryMemory.remember(service,if(direction=="INCOME")Direction.INCOME else Direction.EXPENSE,merchant,record.bill.amountCents?:0L,category)
                 cardView?.findViewWithTag<TextView>("result-merchant-text")?.apply {text="$merchant ($category)";contentDescription="$merchant，$category"}
                 cardView?.findViewWithTag<TextView>("result-category")?.apply {text="分类：$category";contentDescription="记账分类，$category，点击修改"}

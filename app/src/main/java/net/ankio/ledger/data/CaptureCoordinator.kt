@@ -18,7 +18,10 @@ class CaptureCoordinator(context: Context) {
         synchronized(app.channels) {
             if (!allowed()) IngestResult.Ignored
             else app.store.ingest(capture.copy(text = capture.text.take(32_768)), acceptedBill, eventKey=eventKey, screenshot = screenshot, merchantIcon = merchantIcon).also {
-                if (it is IngestResult.Saved || it == IngestResult.DuplicateSkipped && merchantIcon!=null) app.changed()
+                when {
+                    it is IngestResult.Saved && it.record.state == RecordState.POSTED -> app.ledgerChanged()
+                    it is IngestResult.Saved || it == IngestResult.DuplicateSkipped && merchantIcon != null -> app.changed()
+                }
             }
         }
     }
