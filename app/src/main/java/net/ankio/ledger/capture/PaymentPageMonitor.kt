@@ -22,10 +22,13 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
     private val packages=java.util.concurrent.ConcurrentHashMap<Int,String>()
     private val claims=PaymentGate()
     private val visits=PaymentVisits(service)
+    private val flow=WechatPaymentFlow()
     private val rejectedEvents=java.util.concurrent.ConcurrentHashMap<String,Long>()
-    // Accessibility-obfuscated pages cannot be recognized by text alone. Bound automatic
-    // screenshot attempts per window so a quiet page never becomes a polling loop.
-    private val compatAttempts=java.util.concurrent.ConcurrentHashMap<String,Pair<Int,Long>>()
+    // Accessibility-obfuscated pages cannot be recognized by text alone. Pace automatic
+    // screenshot attempts per window with backoff so a quiet page never becomes a
+    // polling loop, while a real payment flow can still reach its success state.
+    private data class CompatPacing(val count:Int,val lastAt:Long,val firstAt:Long)
+    private val compatAttempts=java.util.concurrent.ConcurrentHashMap<String,CompatPacing>()
     private var check:Job?=null
     private val checks=Channel<Unit>(Channel.CONFLATED)
     @Volatile private var checking=false
@@ -75,6 +78,13 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
         }
         val pkg=event.packageName?.toString()?:return
         if(!CapturePrivacy.manualPackageAllowed(pkg))return
+        val reported=if(event.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+            event.className?.toString().orEmpty() else activities[event.windowId].orEmpty()
+        if(pkg==PaymentApps.WECHAT && flow.observe(pkg,event.windowId,reported,SystemClock.elapsedRealtime())==WechatPaymentFlow.WECHAT_FLOW_WINDOW) {
+            if(activities.size>64) { activities.clear();packages.clear() }
+            activities[event.windowId]=WechatPaymentFlow.WECHAT_FLOW_WINDOW
+            packages[event.windowId]=pkg
+        }
         if(event.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val name=event.className?.toString().orEmpty()
             // Window-state events also come from custom Views. Only a declared
@@ -146,13 +156,23 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
         rejectedEvents[key]=lastEventAt;claims.release(match)
     }
     private fun compatCooling(key:String):Boolean {
-        val (count,at)=compatAttempts[key] ?: return false
-        // Claim/busy gates serialize attempts; this only absorbs same-burst re-entry.
-        return count>=4 || SystemClock.elapsedRealtime()-at<800L
+        val pacing=compatAttempts[key] ?: return false
+        val now=SystemClock.elapsedRealtime()
+        // Reopen the budget after a quiet interval; a long mini-program cashier
+        // must not exhaust its attempts before the payment-success frame appears.
+        if(now-pacing.lastAt>45_000L || now-pacing.firstAt>90_000L)return false
+        val minGap=when {
+            pacing.count<=3 -> 900L
+            pacing.count<=7 -> 2_000L
+            else -> 4_000L
+        }
+        return pacing.count>=12 || now-pacing.lastAt<minGap
     }
     private fun recordCompatAttempt(key:String) {
-        val (count,_)=compatAttempts[key] ?: (0 to 0L)
-        compatAttempts[key]=(count+1) to SystemClock.elapsedRealtime()
+        val now=SystemClock.elapsedRealtime()
+        val pacing=compatAttempts[key]
+        compatAttempts[key]=if(pacing==null || now-pacing.lastAt>45_000L || now-pacing.firstAt>90_000L)
+            CompatPacing(1,now,now) else CompatPacing(pacing.count+1,now,pacing.firstAt)
     }
     /** A compat frame without a completed payment releases the window for a later
      *  result state (cashier -> success often reuses the same Activity) while the
@@ -286,6 +306,6 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
         .put("lastActivity",lastActivity)
         .put("checking",checking).put("checkRequests",checkRequests).put("checkPasses",checkPasses)
         .put("lastEventAgoMs",if(lastEventAt==0L)-1 else SystemClock.elapsedRealtime()-lastEventAt)
-    @Synchronized fun stop() { check?.cancel();check=null;while(checks.tryReceive().isSuccess)Unit;claims.reset();rejectedEvents.clear();compatAttempts.clear() }
+    @Synchronized fun stop() { check?.cancel();check=null;while(checks.tryReceive().isSuccess)Unit;claims.reset();rejectedEvents.clear();compatAttempts.clear();flow.reset() }
     override fun close() { stop();checks.close();probe.close();activities.clear();packages.clear() }
 }

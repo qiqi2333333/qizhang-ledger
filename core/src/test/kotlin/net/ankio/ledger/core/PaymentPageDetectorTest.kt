@@ -182,7 +182,9 @@ class PaymentPageDetectorTest {
             "com.tencent.mm.plugin.wallet.pay.ui.WalletPayUI",
             "com.tencent.mm.framework.app.UIPageFragmentActivity",
             PaymentPageDetector.WECHAT_LITE_RESULT,
-            PaymentPageDetector.WECHAT_LITE_OPAQUE_RESULT)) {
+            PaymentPageDetector.WECHAT_LITE_OPAQUE_RESULT,
+            PaymentPageDetector.WECHAT_BRAND_RESULT,
+            WechatPaymentFlow.WECHAT_FLOW_WINDOW)) {
             val match=PaymentPageDetector.compatMatch(page(pkg=PaymentApps.WECHAT,activity=activity))
             assertNotNull(activity,match)
             assertTrue(match!!.eventIdentity.startsWith("compat:"))

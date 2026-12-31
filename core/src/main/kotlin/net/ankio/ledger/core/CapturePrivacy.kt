@@ -40,8 +40,9 @@ object CapturePrivacy {
     }
 
     // Automatic compat OCR has no user gesture to vouch for the page. Only known
-    // completed-result surfaces qualify; transfer amount inputs, history pages and
-    // generic WebView containers stay manual-shake only. The OCR text must still
+    // payment-result surfaces qualify (including mini-program cashier/result windows
+    // associated with a live WeChat Pay flow); transfer amount inputs, history pages
+    // and generic WebView containers stay manual-shake only. The OCR text must still
     // prove a completed payment before any record is created.
     private val wechatAutoCompatResults = setOf(
         "com.tencent.mm.plugin.remittance.ui.RemittanceResultNewUI",
@@ -49,13 +50,18 @@ object CapturePrivacy {
         "com.tencent.mm.framework.app.UIPageFragmentActivity",
         "com.tencent.mm.plugin.lite.ui.WxaLiteAppTransparentLiteUI",
         "com.tencent.mm.plugin.lite.ui.WxaLiteAppLiteUI",
+        WechatPaymentFlow.WECHAT_FLOW_WINDOW,
     )
+    // Mini-program cashiers and payment results can render in WeChat Pay's brand
+    // window or a LiteApp variant that does not expose accessibility text.
+    private val wechatAutoCompatPattern = Regex("(?:^|\\.)(?:WalletBrandUI|WalletPayResultUI|WxaLiteApp[A-Za-z0-9]*LiteUI)$")
 
     fun autoCompatOcrAllowed(page:PaymentPage):Boolean {
-        if(!compatOcrAllowed(page))return false
+        if(!manualPackageAllowed(page.packageName) || sensitive(page) || page.texts.any(String::isNotBlank))return false
         return when(page.packageName) {
-            PaymentApps.WECHAT -> page.activity in wechatAutoCompatResults
-            PaymentApps.ALIPAY -> true
+            PaymentApps.WECHAT -> page.activity in wechatAutoCompatResults ||
+                wechatAutoCompatPattern.containsMatchIn(page.activity)
+            PaymentApps.ALIPAY -> alipayCompatActivity.containsMatchIn(page.activity)
             else -> false
         }
     }

@@ -55,9 +55,19 @@ class CapturePrivacyTest {
             "com.tencent.mm.plugin.wallet.pay.ui.WalletPayUI",
             "com.tencent.mm.framework.app.UIPageFragmentActivity",
             PaymentPageDetector.WECHAT_LITE_RESULT,
-            PaymentPageDetector.WECHAT_LITE_OPAQUE_RESULT)) {
-            assertTrue(activity,CapturePrivacy.compatOcrAllowed(page(activity)))
+            PaymentPageDetector.WECHAT_LITE_OPAQUE_RESULT,
+            PaymentPageDetector.WECHAT_BRAND_RESULT,
+            "com.tencent.mm.plugin.wallet.pay.ui.WalletBrandUI",
+            WechatPaymentFlow.WECHAT_FLOW_WINDOW)) {
             assertTrue(activity,CapturePrivacy.autoCompatOcrAllowed(page(activity)))
+        }
+        for(activity in listOf("com.tencent.mm.plugin.remittance.ui.RemittanceResultNewUI",
+            "com.tencent.mm.plugin.wallet.pay.ui.WalletPayUI",
+            "com.tencent.mm.framework.app.UIPageFragmentActivity",
+            PaymentPageDetector.WECHAT_LITE_RESULT,
+            PaymentPageDetector.WECHAT_LITE_OPAQUE_RESULT,
+            PaymentPageDetector.WECHAT_BRAND_RESULT)) {
+            assertTrue(activity,CapturePrivacy.compatOcrAllowed(page(activity)))
         }
         // Input pages, bill details and generic WebView containers stay manual-shake only.
         for(activity in listOf("com.tencent.mm.plugin.remittance.ui.RemittanceUI",
