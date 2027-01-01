@@ -27,7 +27,9 @@ object PaymentPageDetector {
     private val clockText = Regex("\\d{1,2}:\\d{2}(:\\d{2})?")
 
     fun eligibleActivity(packageName: String, activity: String): Boolean = when (packageName) {
-        PaymentApps.WECHAT -> activity in setOf(WECHAT_FRAMEWORK_RESULT,WECHAT_LITE_RESULT,WECHAT_LITE_OPAQUE_RESULT,WECHAT_BRAND_RESULT,WechatPaymentFlow.WECHAT_FLOW_WINDOW) || activity.startsWith("com.tencent.mm.plugin.") &&
+        PaymentApps.WECHAT -> activity in setOf(WECHAT_FRAMEWORK_RESULT,WECHAT_LITE_RESULT,WECHAT_LITE_OPAQUE_RESULT,WECHAT_BRAND_RESULT,
+            WechatPaymentFlow.WECHAT_FLOW_WINDOW,WechatPaymentFlow.WECHAT_PAY_ENTRY,WechatPaymentFlow.WECHAT_PAY_ORDER_HANDLER) ||
+            activity.startsWith("com.tencent.mm.plugin.") &&
             listOf(".wallet.", ".wallet_core.", ".remittance.", ".wxpay.", ".webview.ui.tools.").any(activity::contains)
         PaymentApps.ALIPAY -> activity.startsWith("com.alipay.") || activity.startsWith("${PaymentApps.ALIPAY}.")
         // An SDK result may be in a merchant activity. Content validation below is stricter.

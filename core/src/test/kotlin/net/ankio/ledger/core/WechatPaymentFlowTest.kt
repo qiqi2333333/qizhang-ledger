@@ -30,6 +30,29 @@ class WechatPaymentFlowTest {
         assertNull(flow.observe(PaymentApps.WECHAT,204,"FrameLayout",1_550L))
     }
 
+    @Test fun thirdPartySdkEntryStartsFlowForOpaqueResultIncludingSameWindow() {
+        val flow=WechatPaymentFlow()
+        val entry=WechatPaymentFlow.WECHAT_PAY_ENTRY
+        assertNull(flow.observe(PaymentApps.WECHAT,101,entry,1_000L))
+        // Cashier and result can reuse the entry window or open a new one.
+        assertEquals(WechatPaymentFlow.WECHAT_FLOW_WINDOW,flow.observe(PaymentApps.WECHAT,101,"FrameLayout",1_300L))
+        assertEquals(WechatPaymentFlow.WECHAT_FLOW_WINDOW,flow.observe(PaymentApps.WECHAT,102,"FrameLayout",1_450L))
+        assertTrue(flow.isLinked(102,5_000L))
+        assertFalse(flow.isLinked(102,30_000L))
+        assertNotNull(PaymentPageDetector.compatMatch(PaymentPage(PaymentApps.WECHAT,102,WechatPaymentFlow.WECHAT_FLOW_WINDOW,emptyList())))
+    }
+
+    @Test fun externalPayFlowSurvivesReadableCashierAndAppSwitch() {
+        val flow=WechatPaymentFlow()
+        assertNull(flow.observe(PaymentApps.WECHAT,201,WechatPaymentFlow.WECHAT_PAY_ORDER_HANDLER,1_000L))
+        assertEquals("com.tencent.mm.plugin.wallet.pay.ui.WalletPayUI",
+            flow.observe(PaymentApps.WECHAT,201,"com.tencent.mm.plugin.wallet.pay.ui.WalletPayUI",1_400L))
+        assertEquals(WechatPaymentFlow.WECHAT_FLOW_WINDOW,flow.observe(PaymentApps.WECHAT,202,"FrameLayout",5_500L))
+        // A new real WeChat screen closes the external flow.
+        assertNull(flow.observe(PaymentApps.WECHAT,203,"com.tencent.mm.ui.LauncherUI",6_000L))
+        assertNull(flow.observe(PaymentApps.WECHAT,204,"FrameLayout",6_200L))
+    }
+
     @Test fun unknownWindowWithoutLivePaymentFlowIsNotAssociated() {
         val flow=WechatPaymentFlow()
         assertNull(flow.observe(PaymentApps.WECHAT,301,"FrameLayout",1_000L))

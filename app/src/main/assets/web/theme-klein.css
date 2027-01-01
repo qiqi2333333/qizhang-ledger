@@ -497,7 +497,7 @@ html.sort-dragging,html.sort-dragging body{touch-action:none;user-select:none;-w
   min-width:44px;min-height:40px;padding:4px 4px;background:transparent;
   font-size:15px;color:var(--muted);border-radius:10px;
 }
-.cm-editor-head button.primary{color:var(--accent);font-weight:600;background:transparent;box-shadow:none}
+.cm-editor-head button.primary{flex:0 0 auto;color:var(--accent);font-weight:600;background:transparent;box-shadow:none;margin-left:auto}
 .cm-field{
   display:flex;align-items:center;gap:10px;flex:none;
   height:46px;padding:0 12px;border-radius:12px;background:var(--well);

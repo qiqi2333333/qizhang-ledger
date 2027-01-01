@@ -144,7 +144,7 @@ const UpdateUI = (() => {
     box.hidden = false;
     if (!result.ok) {
       box.innerHTML = `<div class="update-result-card">
-        <div class="update-result-title"><i class="fa-solid fa-question-circle"></i><b>暂时无法核对版本</b></div>
+        <div class="update-result-title"><i class="fa-solid fa-circle-question"></i><b>暂时无法核对版本</b></div>
         <p class="update-result-meta">${esc(result.error || '检查更新失败，请稍后重试')}</p>
         <div class="update-actions">
           <button class="update-action primary" type="button" data-update-retry="1"><i class="fa-solid fa-arrows-rotate"></i>重新检查</button>

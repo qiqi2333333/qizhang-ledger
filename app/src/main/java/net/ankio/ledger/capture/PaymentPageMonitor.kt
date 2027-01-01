@@ -102,8 +102,10 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
             val activity=activities[event.windowId].orEmpty()
             // Chat/home content changes cannot become a payment result without
             // an activity/window transition. Keep those transition events for
-            // first-result readiness and owner-verified visit resets.
-            if(PaymentVisits.isNavigation(pkg,activity) || !PaymentPageDetector.eligibleActivity(pkg,activity))return
+            // first-result readiness and owner-verified visit resets. A window
+            // linked to a live WeChat Pay flow is already transition-verified.
+            if(!flow.isLinked(event.windowId,SystemClock.elapsedRealtime()) &&
+                (PaymentVisits.isNavigation(pkg,activity) || !PaymentPageDetector.eligibleActivity(pkg,activity)))return
         }
         selectedEvents++
         lastEventAt=SystemClock.elapsedRealtime()
@@ -255,7 +257,8 @@ internal class PaymentPageMonitor(private val service:ScreenCaptureService,priva
             val window=root.windowId
             if(automatic && packages[window]!=pkg)packages[window]=pkg
             val activity=activities[window].orEmpty()
-            if(automatic && (PaymentVisits.isNavigation(pkg,activity) || !PaymentPageDetector.eligibleActivity(pkg,activity))) {
+            val flowLinked=pkg==PaymentApps.WECHAT && flow.isLinked(window,SystemClock.elapsedRealtime())
+            if(automatic && !flowLinked && (PaymentVisits.isNavigation(pkg,activity) || !PaymentPageDetector.eligibleActivity(pkg,activity))) {
                 // Navigation is evidence only for the selected, owner-verified
                 // window. Return metadata without reading ordinary app content.
                 // PaymentVisits consumes it after the probe returns on time;

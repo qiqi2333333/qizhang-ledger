@@ -161,6 +161,101 @@ function capsuleBounds(){return {left:innerWidth/2-80,top:innerHeight-90,width:1
 function showRecordPanel(origin){if(page==='import')go('ledger');if(recordPanelOpen&&!recordPanelClosing)return;closeSheet(false);const panel=$('record-panel');window.QizhangModal?.clear(panel);panel._fade?.cancel();panel._fade=null;if(recordHome){if(recordHome.parentNode)recordHome.replaceWith($('import'));recordHome=null}recordAnchor=origin?{left:origin.left,top:origin.top,width:origin.width,height:origin.height}:capsuleBounds();recordHome=document.createComment('record-editor-home');$('import').before(recordHome);panel.querySelector('.record-panel-content').append($('import'));recordPanelOpen=true;recordPanelClosing=false;panel.hidden=false;panel.open=true;const shade=$('record-shade');shade.hidden=false;shade.style.opacity='';panel.querySelector('.record-panel-content').scrollTop=0;PanelFocus.activate(panel,recordReturnControl);window.QizhangModal?window.QizhangModal.enter(panel,{shade}):pageEnter(panel);remember()}
 function closeRecordPanel(animate=true,done=()=>{}){const panel=$('record-panel');if(!panel.open){done();return}if(recordPanelClosing)return;recordPanelOpen=false;recordPanelClosing=true;const shade=$('record-shade');const finish=()=>{if(!panel.open){recordPanelClosing=false;return}panel.hidden=true;panel.open=false;FluidMotion.stop(panel);window.QizhangModal?.clear(panel);panel.removeAttribute('style');panel.classList.remove('morphing','page-enter');panel._fade?.cancel();panel._fade=null;panel.querySelector('.record-panel-content').style.opacity='1';$('capture-preview').removeAttribute('src');$('capture-gallery').innerHTML='';shade.hidden=true;shade.style.opacity='';document.querySelector('.workspace').removeAttribute('aria-hidden');if(recordHome){if(recordHome.parentNode)recordHome.replaceWith($('import'));recordHome=null}else if(panel.contains($('import'))){document.querySelector('.workspace').append($('import'))}PanelFocus.release(panel);recordPanelClosing=false;remember();done()};if(animate!==false&&window.QizhangModal)window.QizhangModal.exit(panel,finish,{shade});else finish()}
 function settingsHelp(){showSheet('如何记账',`<div class="settings-help"><h3>自动记支出</h3><p>开启微信或支付宝开关并授权页面识别，支付成功后自动截图识别入账；新版微信隐藏无障碍文字时，默认自动改用本机 OCR 识别已确认的支付结果窗口（转账、扫码付款等），识别到成功状态与唯一金额才入账，无需额外开启。</p><h3>摇一摇补录</h3><p>打开支付结果或账单详情，摇动手机补录；收入可用手动记账或导入截图记录。如需停用自动 OCR 兼容，可在「摇一摇运行状态」中关闭新版微信兼容。</p><h3>余额不足改扣</h3><p>在「显示与偏好」打开「余额不足自动改扣」后，即可在资产页为微信、支付宝分别指定补扣银行卡。自动记账时若零钱或余额不足以支付，将直接从所选银行卡全额扣款，避免钱包余额显示为负数；关闭开关后恢复原有扣款方式。</p><h3>数据保存在本机</h3><p>识别与账本都在本机完成，截图不上传、不联网。</p></div>`)}
+function fuzzySettingScore(query,text){
+ const q=String(query||'').trim().toLowerCase(),t=String(text||'').toLowerCase();
+ if(!q||!t)return 0;
+ if(t===q)return 120;
+ if(t.startsWith(q))return 100;
+ const idx=t.indexOf(q);
+ if(idx>=0)return 80-Math.min(idx,20);
+ const parts=q.split(/\s+/);
+ if(parts.length>1&&parts.every(p=>t.includes(p)))return 62;
+ let i=0,first=-1;
+ for(let k=0;k<t.length&&i<q.length;k++){if(t[k]===q[i]){if(i===0)first=k;if(i===q.length-1)return Math.max(1,42-Math.min(k-first,30));i++}}
+ return 0;
+}
+function settingsSearchCatalog(){
+ const keywords={
+  '分类管理':'fenlei 图标 图标库 红包 子类 自定义 管理 分类图标 icon',
+  '周期账单':'zhouqi 定时 自动 每月 订阅 循环 重复 recurring',
+  '账单汇总':'huizong 统计 报表 月度 分类 账户 汇总',
+  '账单导入与导出':'daoru daochu csv excel xlsx xls 支付宝 微信 钱迹 记账鸭 通用 自动导出 adb 导出 导入',
+  '备份与恢复':'beifen huifu zip 备份 还原 恢复 迁移 换机',
+  '显示与偏好':'piandao xianshi 金额打码 隐藏零余额 账户备注 余额不足自动改扣 改扣 主题 字体',
+  '问题诊断':'zhenduan 日志 报告 反馈 诊断 排查 bug',
+  '隐私与许可':'yinsi xuke 权限 离线 本地 网络 隐私 协议 许可',
+  '清空账单':'qingkong shanchu 删除 清空 流水 重置',
+  '赞赏与名单':'zanshang mingdan 打赏 赞赏码 支持作者 感谢',
+  '检查更新':'gengxin 更新 版本 version github 升级'
+ };
+ const icons={
+  '分类管理':['shapes','tone-blue'],
+  '周期账单':['repeat','tone-orange'],
+  '账单汇总':['receipt','tone-slate'],
+  '账单导入与导出':['file-arrow-down','tone-green'],
+  '备份与恢复':['folder-open','tone-slate'],
+  '显示与偏好':['sliders','tone-purple'],
+  '问题诊断':['stethoscope','tone-blue'],
+  '隐私与许可':['shield-halved','tone-green'],
+  '清空账单':['trash-can','tone-red'],
+  '赞赏与名单':['heart','tone-rose'],
+  '检查更新':['arrows-rotate','tone-cyan']
+ };
+ const items=[];
+ const seen=new Set();
+ const push=entry=>{if(seen.has(entry.title))return;seen.add(entry.title);items.push(entry)};
+ document.querySelectorAll('#settings .settings-item').forEach(el=>{
+  const title=el.querySelector('b')?.textContent.trim()||'';
+  const sub=el.querySelector('small')?.textContent.trim()||'';
+  const cls=el.querySelector('.settings-item-icon i')?.className||'';
+  const found=cls.match(/fa-(?!solid\b|regular\b|brands\b|fab\b|far\b|fas\b)([a-z0-9-]+)/)?.[1];
+  const [icon,tone]=icons[title]||[found||'sliders',el.querySelector('.settings-item-icon')?.className.match(/tone-[a-z]+/)?.[0]||'tone-blue'];
+  if(title)push({title,sub,icon,tone,keywords:keywords[title]||'',run:()=>el.click()});
+ });
+ const extra=[
+  {title:'微信支付自动识别',sub:'开启或关闭微信支付成功页自动记账',icon:'weixin',brand:true,tone:'tone-green',keywords:'weixin wechat 微信 自动记账 支付识别 小程序 转账 摇一摇',
+   run:()=>document.querySelector('#settings [data-payment-app="com.tencent.mm"]')?.click()},
+  {title:'支付宝支付自动识别',sub:'开启或关闭支付宝支付成功页自动记账',icon:'wallet',tone:'tone-blue',keywords:'zhifubao alipay 支付宝 自动记账 支付识别',
+   run:()=>document.querySelector('#settings [data-payment-app="com.eg.android.AlipayGphone"]')?.click()},
+  {title:'摇一摇识别',sub:'摇动手机补录账单的总开关',icon:'mobile-screen-button',tone:'tone-purple',keywords:'yaoyiyao 摇一摇 补录 截图 识别 ocr 开关',
+   run:()=>document.querySelector('#settings [data-channel="ocr"]')?.click()},
+  {title:'摇一摇运行状态',sub:'权限与新版微信兼容设置，可关闭本机 OCR 兼容',icon:'bolt',tone:'tone-orange',keywords:'yaoyiyao 运行状态 权限 新版微信兼容 本机 ocr 兼容 无障碍 截图状态',
+   run:()=>document.querySelector('#settings .shake-runtime')?.click()},
+  {title:'本地账单自动导出',sub:'默认关闭的定时 / 变更自动导出与授权 ADB 对接',icon:'file-export',tone:'tone-green',keywords:'zidong daochu 自动导出 adb 定时 备份 csv 本地导出',
+   run:()=>typeof showAutoExportSettings==='function'?showAutoExportSettings():showBillImportExport()},
+  {title:'如何记账',sub:'自动识别、摇一摇补录与数据保存说明',icon:'circle-question',tone:'tone-slate',keywords:'help bangzhu 帮助 说明 使用 教程 记账 如何',run:()=>settingsHelp()},
+  {title:'关于柒账',sub:'版本信息与开源许可',icon:'circle-info',tone:'tone-cyan',keywords:'guanyu 关于 版本 作者 开源 github',run:()=>about()}
+ ];
+ extra.forEach(push);
+ return items;
+}
+function renderSettingsSearchResults(query){
+ const box=$('settings-search-results');if(!box)return;
+ const q=String(query||'').trim();
+ const list=settingsSearchCatalog().map(it=>({...it,score:Math.max(
+  fuzzySettingScore(q,it.title),
+  fuzzySettingScore(q,it.sub),
+  fuzzySettingScore(q,it.keywords),
+  fuzzySettingScore(q,`${it.title} ${it.sub} ${it.keywords}`))}))
+  .filter(it=>!q||it.score>0).sort((a,b)=>b.score-a.score).slice(0,40);
+ box.innerHTML=list.length?`<p class="settings-search-meta">${q?`找到 ${list.length} 项设置`:'全部设置'}</p>`+list.map((it,idx)=>
+  `<button type="button" class="settings-item settings-search-result" data-settings-result="${idx}"><span class="settings-item-icon ${escapeText(it.tone||'tone-blue')}"><i aria-hidden="true" class="fa-${it.brand?'brands':'solid'} fa-${escapeText(it.icon)}"></i></span><span class="settings-item-text"><b>${escapeText(it.title)}</b><small>${escapeText(it.sub)}</small></span><span class="chevron" aria-hidden="true">›</span></button>`).join(''):
+  '<div class="settings-search-empty"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><b>没有找到相关设置</b><small>试试「导出」「红包」「自动识别」「隐私」</small></div>';
+ box.querySelectorAll('[data-settings-result]').forEach(btn=>btn.onclick=()=>{
+  const chosen=list[Number(btn.dataset.settingsResult)];
+  closeSheet(false);if(chosen?.run)chosen.run();
+ });
+}
+function showSettingsSearch(){
+ showSheet('搜索设置',`<div class="settings-search-box"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input id="settings-search-input" type="search" autocomplete="off" placeholder="搜索设置项，支持模糊匹配" aria-label="搜索设置项"/><button type="button" id="settings-search-clear" aria-label="清空搜索" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div><div class="settings-search-results" id="settings-search-results"></div>`);
+ const input=$('settings-search-input'),clear=$('settings-search-clear');
+ const update=()=>{clear.hidden=!input.value;renderSettingsSearchResults(input.value)};
+ input.addEventListener('input',update);
+ input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('settings-search-results')?.querySelector('[data-settings-result]')?.click()}});
+ clear.onclick=()=>{input.value='';update();input.focus()};
+ renderSettingsSearchResults('');
+ setTimeout(()=>input.focus({preventScroll:true}),120);
+}
 function drawSettings(){
  for(const toggle of document.querySelectorAll('[data-payment-app]')) {
   const app=(automatic.applications||[]).find(a=>a.packageName===toggle.dataset.paymentApp);

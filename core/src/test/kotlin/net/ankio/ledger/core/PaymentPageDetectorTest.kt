@@ -99,6 +99,17 @@ class PaymentPageDetectorTest {
         assertNull(PaymentPageDetector.detect(page(PaymentApps.WECHAT, "com.tencent.mm.ui.chatting.ChattingUI", "支付成功", "¥12.34")))
     }
 
+    @Test fun thirdPartySdkEntryActivitiesRequireCompletedPaymentEvidence() {
+        for(activity in listOf(WechatPaymentFlow.WECHAT_PAY_ENTRY,WechatPaymentFlow.WECHAT_PAY_ORDER_HANDLER)) {
+            assertTrue(activity,PaymentPageDetector.eligibleActivity(PaymentApps.WECHAT,activity))
+            assertNull(activity,PaymentPageDetector.detect(page(PaymentApps.WECHAT,activity)))
+            assertFalse(activity,CapturePrivacy.autoCompatOcrAllowed(page(PaymentApps.WECHAT,activity)))
+            assertNotNull(activity,PaymentPageDetector.detect(page(PaymentApps.WECHAT,activity,"支付成功","¥12.34","返回商家")))
+            assertNull(activity,PaymentPageDetector.detect(page(PaymentApps.WECHAT,activity,"支付成功","¥12.34","请输入支付密码")))
+            assertNull(activity,PaymentPageDetector.detect(page(PaymentApps.WECHAT,activity,"支付成功","¥12.34").copy(editable=true)))
+        }
+    }
+
     @Test fun walletCoreResultCanMatchReadableSuccessButNotAnUnreadableOrPasswordPage() {
         val activity="com.tencent.mm.plugin.wallet_core.ui.WalletOrderInfoNewUI"
         assertNull(PaymentPageDetector.detect(page(PaymentApps.WECHAT,activity,"支付成功","¥12.34")))
