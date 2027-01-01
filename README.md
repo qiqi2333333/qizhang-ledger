@@ -6,6 +6,7 @@
 
 - 包名：`com.qizhang.ledger` ｜ 应用名：柒账 ｜ 当前版本：`1.2.1`（versionCode 136）
 - 作者 GitHub：[qiqi2333333](https://github.com/qiqi2333333)
+- 自动导出接口贡献者：[ssqtobxx](https://github.com/ssqtobxx)
 
 ## 功能概览
 
@@ -143,6 +144,8 @@ tools/                构建期资源处理（Web 资源准备、许可审计等
 
 ## 自动导出接口（默认关闭）
 
+本功能由 [@ssqtobxx](https://github.com/ssqtobxx) 设计并实现（[PR #6](https://github.com/qiqi2333333/qizhang-ledger/pull/6)），在此致谢。
+
 在「我的 → 账单导入与导出 → 自动导出设置」开启。自动导出只在本机运行，按当前账本生成完整的已入账记录。文件通过 MediaStore 发布到 `Download/柒账/自动导出/`，不需要存储权限。**CSV 是明文文件，包含商户、备注和订单信息。请妥善保管下载目录。** 关闭功能不删除已有文件。
 
 - 支持通用 `general`、钱迹 `qianji`、支付宝 `alipay` 和微信 `wechat`。不传格式时使用用户设置。单次传参不会修改默认格式。
@@ -174,3 +177,4 @@ adb shell content call --uri content://com.qizhang.ledger.auto_export/status --m
 - 本项目代码以 **GPL-3.0-only** 开源，全文见 [LICENSE](LICENSE)。
 - 本项目在既有的 GPL-3.0-only 开源记账项目基础上修改演进而来，保留其许可、历史署名与第三方声明，详见 [NOTICE.md](NOTICE.md)。
 - 本地 OCR 基于 PaddleOCR（Apache-2.0）与 ONNX Runtime（MIT）等组件；第三方组件、模型与字体的许可及对应源码说明见 `NOTICE.md`、`third_party/ocr-runtime/`，应用内可在「关于 → 许可与第三方声明」离线查看。
+- 感谢 [@ssqtobxx](https://github.com/ssqtobxx) 通过 [PR #6](https://github.com/qiqi2333333/qizhang-ledger/pull/6) 贡献自动导出接口（定时 / 账单变动导出、MediaStore 发布、授权 ADB 外部触发与状态回执）。
